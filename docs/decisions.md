@@ -357,6 +357,10 @@ token by hand. lnget sends its cached per-domain credential before paying
 again, and pays only if that gets a 402
 ([client/transport.go](https://github.com/lightninglabs/lnget/blob/v1.1.0/client/transport.go)),
 so lnget on doc B right after doc A sends exactly the doc A token.
+**For phase 5 (pricer):** with this method a rejected token does not show
+as a 402. lnget drops the token, pays a new invoice and returns 200. So
+"must now fail with 402" means: `l402_paid: true` and a new token hash on
+doc B. The script prints the status and the payment flag, so the change shows.
 
 **lnget token key** is `aperture:8081`: the domain key keeps the port
 (`lnget tokens list`).
