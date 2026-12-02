@@ -1,6 +1,7 @@
 # The preimage as proof of payment
 
 Source: original notes written for this demo, 2026-12
+Summary: How a payer ends up with a receipt anyone can verify.
 
 Before creating an invoice, the receiver picks a random secret called the preimage and hashes it. Only the hash goes into the invoice. The secret stays private.
 

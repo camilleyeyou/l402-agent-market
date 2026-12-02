@@ -1,14 +1,14 @@
 """A small BM25 index over the notes. Pure Python, no extra packages.
 
-Each paragraph of a note is one chunk. A doc's score adds three parts:
+Each paragraph of a note is one chunk, and so is its one-line summary. A
+doc's score adds three parts:
 its best chunk's BM25 score (a focused match), a smaller BM25 score over
 the whole note (terms spread across paragraphs), and a boost for query
 terms in its title. Results are ranked per doc, so they are always
 distinct docs.
 
-Previews are keywords, not sentences: /v1/search is free, so it must not
-give a note's content away. A preview lists the note's most distinctive
-words (by tf-idf) and its length, never a phrase from the body.
+The preview in /v1/search is the note's `Summary:` line, written to say
+what the note covers without giving its content away (/v1/search is free).
 """
 
 from __future__ import annotations
@@ -20,14 +20,13 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from .notes import Note, load_notes
+from .notes import load_notes
 
 K1 = 1.5
 B = 0.75
 TITLE_WEIGHT = 1.0
 DOC_WEIGHT = 0.5
-PREVIEW_KEYWORDS = 5
-INDEX_VERSION = 1
+INDEX_VERSION = 2
 
 STOPWORDS = frozenset(
     """a about after all also an and any are as at be because been before but by
@@ -67,38 +66,17 @@ def tokenize(text: str) -> list[str]:
     return [stem(w) for w in words(text)]
 
 
-def _preview(note: Note, doc_df: Counter, n_docs: int) -> str:
-    """Keywords + word count. No sentence from the body appears here.
-
-    Keywords are the body's most distinctive words (tf * idf across notes),
-    skipping title words, numbers and words under four letters."""
-    title_terms = set(tokenize(note.title))
-    surface: dict[str, Counter] = {}
-    tf: Counter = Counter()
-    for w in words(note.body):
-        t = stem(w)
-        if t in title_terms or len(w) < 4 or any(ch.isdigit() for ch in w):
-            continue
-        tf[t] += 1
-        surface.setdefault(t, Counter())[w] += 1
-    scored = sorted(
-        tf, key=lambda t: (-tf[t] * math.log(n_docs / doc_df.get(t, 1)), t)
-    )
-    keywords = [surface[t].most_common(1)[0][0] for t in scored[:PREVIEW_KEYWORDS]]
-    n_words = len(note.body.split())
-    return f"Covers: {', '.join(keywords)} ({n_words} words)"
-
-
 def build_index(data_dir: Path) -> dict[str, Any]:
     notes = load_notes(data_dir)
     chunks: list[dict[str, Any]] = []
     for note in notes:
-        for i, para in enumerate(note.paragraphs):
-            chunks.append({"doc_id": note.doc_id, "n": i, "tf": dict(Counter(tokenize(para)))})
+        texts = [note.summary, *note.paragraphs]  # chunk 0 is the summary
+        for i, text in enumerate(texts):
+            chunks.append({"doc_id": note.doc_id, "n": i, "tf": dict(Counter(tokenize(text)))})
     df: Counter = Counter()
     for c in chunks:
         df.update(c["tf"].keys())
-    doc_tf = {n.doc_id: Counter(tokenize(n.body)) for n in notes}
+    doc_tf = {n.doc_id: Counter(tokenize(n.summary + "\n" + n.body)) for n in notes}
     doc_df: Counter = Counter()
     for tf in doc_tf.values():
         doc_df.update(tf.keys())
@@ -119,7 +97,7 @@ def build_index(data_dir: Path) -> dict[str, Any]:
                 "body": n.body,
                 "title_terms": sorted(set(tokenize(n.title))),
                 "tf": dict(doc_tf[n.doc_id]),
-                "preview": _preview(n, doc_df, len(notes)),
+                "preview": n.summary,
             }
             for n in notes
         },

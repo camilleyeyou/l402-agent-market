@@ -1,6 +1,7 @@
 # HTTP 402 and the L402 protocol
 
 Source: original notes written for this demo, 2026-12
+Summary: The four-step flow that turns HTTP 402 into a way to pay for an API.
 
 HTTP has had a status code 402, Payment Required, since its early days, but for decades nothing standard used it. L402 gives it a job. The protocol was earlier known as LSAT.
 

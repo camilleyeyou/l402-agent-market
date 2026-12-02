@@ -1,6 +1,7 @@
 # Multi-hop payments and HTLCs
 
 Source: original notes written for this demo, 2026-12
+Summary: How a payment crosses several channels without trusting the nodes in between.
 
 You do not need a direct channel with everyone you pay. A payment can travel across several channels, hopping through nodes that sit between payer and receiver.
 

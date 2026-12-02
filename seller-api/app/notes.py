@@ -1,7 +1,9 @@
 """Read the Markdown notes in seller-api/data/.
 
-A note is one file: a `# Title` line, an optional `Source: ...` line, then
-the body. The doc_id is the file name without `.md`.
+A note is one file: a `# Title` line, a `Source: ...` line (optional), a
+`Summary: ...` line (required), then the body. Source and Summary are
+metadata: they are not part of the returned body. The doc_id is the file
+name without `.md`.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ class Note:
     doc_id: str
     title: str
     source: str
+    summary: str
     body: str
 
     @property
@@ -32,6 +35,7 @@ def parse_note(path: Path) -> Note:
 
     title = ""
     source = ""
+    summary = ""
     body_lines: list[str] = []
     for line in path.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
@@ -39,15 +43,22 @@ def parse_note(path: Path) -> Note:
             title = stripped[2:].strip()
         elif not source and stripped.lower().startswith("source:"):
             source = stripped.split(":", 1)[1].strip()
+        elif not summary and stripped.lower().startswith("summary:"):
+            summary = stripped.split(":", 1)[1].strip()
         else:
             body_lines.append(line.rstrip())
 
     body = "\n".join(body_lines).strip()
     if not title:
         raise ValueError(f"{path.name}: missing '# Title' line")
+    if not summary:
+        raise ValueError(f"{path.name}: missing 'Summary:' line")
+    if "\n" in summary or len(summary) > 160:
+        raise ValueError(f"{path.name}: summary must be one short line")
     if not body:
         raise ValueError(f"{path.name}: empty body")
-    return Note(doc_id=doc_id, title=title, source=source or path.name, body=body)
+    return Note(doc_id=doc_id, title=title, source=source or path.name,
+                summary=summary, body=body)
 
 
 def load_notes(data_dir: Path) -> list[Note]:

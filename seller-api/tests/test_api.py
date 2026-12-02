@@ -33,10 +33,11 @@ def test_at_least_twelve_notes():
     assert len(NOTES) >= 12
 
 
-def test_every_note_has_title_body_source():
+def test_every_note_has_title_summary_body_source():
     for n in NOTES.values():
-        assert n.title and n.body and n.source, n.doc_id
-        assert "Source:" not in n.body and not n.body.startswith("#"), n.doc_id
+        assert n.title and n.summary and n.body and n.source, n.doc_id
+        assert not n.body.startswith("#"), n.doc_id
+        assert "Source:" not in n.body and "Summary:" not in n.body, n.doc_id
 
 
 # --- /v1/search -----------------------------------------------------------
@@ -70,9 +71,21 @@ def test_search_no_match_is_empty(client):
     assert r.status_code == 200 and r.json()["results"] == []
 
 
+def test_search_preview_is_the_summary(client):
+    for x in QUESTIONS:
+        for res in client.get("/v1/search", params={"q": x["q"]}).json()["results"]:
+            assert res["preview"] == NOTES[res["doc_id"]].summary
+
+
+def test_summary_is_indexed(client):
+    # "anyone can verify" appears only in the preimage note's summary line.
+    top = client.get("/v1/search", params={"q": "verify"}).json()["results"][0]
+    assert top["doc_id"] == "preimage-proof-of-payment"
+
+
 def test_search_previews_do_not_give_content_away(client):
-    """The free preview is one short line of keywords: no run of five
-    consecutive body words, no source line, nothing near the body's size."""
+    """The free preview is the one-line summary: no run of five consecutive
+    body words, no source line, nothing near the body's size."""
     seen = set()
     for x in QUESTIONS:
         for res in client.get("/v1/search", params={"q": x["q"]}).json()["results"]:
@@ -111,6 +124,7 @@ def test_get_doc_returns_full_note(client):
         assert r.status_code == 200
         assert r.json() == {"doc_id": doc_id, "title": note.title, "body": note.body,
                             "source": note.source}
+        assert "Summary:" not in r.json()["body"]
 
 
 @pytest.mark.parametrize("bad", ["nope", "MACAROONS", "macaroons.md", "..%2Fdata%2Fmacaroons"])

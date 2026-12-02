@@ -1,6 +1,7 @@
 # Spending limits for paying agents
 
 Source: original notes written for this demo, 2026-12
+Summary: Where an agent's budget should be enforced and how to treat a refusal.
 
 An agent that can pay needs a ceiling it cannot talk itself past. The limit belongs in the payment client, outside the model, so that no prompt or clever plan can raise it.
 

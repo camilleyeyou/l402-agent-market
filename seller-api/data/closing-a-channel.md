@@ -1,6 +1,7 @@
 # Closing a channel
 
 Source: original notes written for this demo, 2026-12
+Summary: The two ways a channel ends, and why one of them makes you wait.
 
 A channel ends when its final balance is written back to the blockchain. There are two ways this happens.
 

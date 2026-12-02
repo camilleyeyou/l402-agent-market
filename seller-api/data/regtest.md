@@ -1,6 +1,7 @@
 # Developing on regtest
 
 Source: original notes written for this demo, 2026-12
+Summary: A private Bitcoin chain for development, and two details that catch newcomers.
 
 Regtest is a private Bitcoin chain that lives on your own machine. You create blocks on demand with a single command, so nothing waits ten minutes and the coins have no value.
 

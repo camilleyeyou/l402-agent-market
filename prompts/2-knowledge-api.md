@@ -6,9 +6,9 @@ does search only, with no LLM.
 
 Read docs/decisions.md first, especially question 3 (pay per doc).
 
-1. seller-api/data: at least 12 short Markdown notes (my own). If there
-   are fewer, stop and ask me for more. Ten questions must be able to buy
-   ten different docs.
+1. seller-api/data: at least 12 short Markdown notes (original notes
+   written for this demo). If there are fewer, stop and ask me for more.
+   Ten questions must be able to buy ten different docs.
 2. Ingestion script: read the notes, chunk, index for search. Keep the
    search index choice simple and note it in decisions.md.
 3. GET /v1/search?q=: top five results, each with title, one-line preview

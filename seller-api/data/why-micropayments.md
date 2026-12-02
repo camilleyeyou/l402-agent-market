@@ -1,6 +1,7 @@
 # Why tiny payments need different rails
 
 Source: original notes written for this demo, 2026-12
+Summary: Why card networks struggle with one-cent sales and what that opens up.
 
 Card networks charge a fixed amount per transaction on top of a percentage. That fixed part makes a one-cent sale lose money, so card-based services fall back on subscriptions, prepaid credit or free tiers with accounts.
 

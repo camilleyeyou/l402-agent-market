@@ -321,26 +321,30 @@ scheme"), so `events.enabled: false`.
 ## Phase 2: Knowledge API (verified 2026-12-02)
 
 **Notes.** 14 original notes written for this demo in `seller-api/data/`, one
-file per note (`# Title`, `Source:` line, body). The doc_id is the file
+file per note (`# Title`, `Source:` line, `Summary:` line, body). Source and
+Summary are metadata, stripped from the returned body. The doc_id is the file
 name without `.md`. Highest pairwise tf-idf cosine is 0.19
 (multi-hop ~ preimage), median 0.03, so no two notes are near-duplicates.
 
 **Search index: pure-Python BM25, built at image build time.** No new
 runtime packages, which keeps the `--no-deps` pinned install. Each paragraph
-is a chunk. A doc's score is its best chunk + 0.5 × BM25 over the whole note
-+ a title-term boost, and results are one per doc (top 5).
+and the summary line are chunks. A doc's score is its best chunk + 0.5 × BM25
+over the whole note (summary included) + a title-term boost, and results are
+one per doc (top 5).
 `python -m app.ingest` writes `/srv/index.json` in the Dockerfile.
 
-**Previews are keywords, not sentences:** "Covers: close, force, state, final,
-side (109 words)". A note is ~110 words, so even a first sentence would give
-away a real share for free. A test asserts that no five consecutive body
-words appear in any preview.
+**Previews are each note's one-line `Summary:`** (replaced keyword previews
+on 2026-12-02), written to say what a note covers without giving it away; a
+note is only ~110 words, so even its first sentence would leak a real share.
+A test asserts no five consecutive body words appear in any preview. It
+caught one: the preimage summary's "a receipt that anyone can" matched the
+body, so the summary dropped "that".
 
 **Ten questions, ten docs.** `seller-api/tests/sample_questions.json` has one
 question per note. pytest asserts that all 14 rank their own note first;
-the check buys the first ten. The thinnest margin is "How does a payment
-channel work…" (`payment-channels` 5.20 vs `multi-hop-payments` 4.47). It
-is lexical, not a duplicate note; the agent picks from five results anyway.
+the check buys the first ten. Adding summaries changed no top hit; some
+ranks 2–5 reordered. The thinnest margin, "How does a payment channel
+work…", went from 1.16x to 2.60x over the runner-up.
 
 **A doc A token opens doc B: yes (measured).** After paying for doc A with
 lnget, lnget's request to doc B got **HTTP 200** with `l402_paid: false`

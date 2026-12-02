@@ -1,6 +1,7 @@
 # Inbound and outbound liquidity
 
 Source: original notes written for this demo, 2026-12
+Summary: Why a node with a new channel can send but not yet receive.
 
 Every channel balance has two sides. The part on your side is outbound liquidity: it is what you can send. The part on your peer's side is inbound liquidity: it is what you can receive.
 

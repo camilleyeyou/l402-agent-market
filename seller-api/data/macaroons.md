@@ -1,6 +1,7 @@
 # Macaroons
 
 Source: original notes written for this demo, 2026-12
+Summary: Access tokens their holder can narrow, and how lnd uses them.
 
 A macaroon is an access token, like a cookie with rules baked in. The issuer signs it with a secret root key, and anyone holding the token can use it.
 

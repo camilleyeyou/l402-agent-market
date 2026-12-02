@@ -1,6 +1,7 @@
 # The paywall proxy pattern
 
 Source: original notes written for this demo, 2026-12
+Summary: Putting payment in front of a web service without changing the service.
 
 A paywall proxy stands in front of an ordinary web service and handles payment so the service does not have to. Requests reach the proxy first. Unpaid ones get a payment challenge. Paid ones are passed through untouched.
 

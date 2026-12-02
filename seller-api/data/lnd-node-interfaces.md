@@ -1,6 +1,7 @@
 # Talking to an lnd node
 
 Source: original notes written for this demo, 2026-12
+Summary: The three ways programs connect to an lnd node and what every call needs.
 
 lnd is a widely used Lightning node implementation. It manages a wallet, opens and closes channels, and sends and receives payments.
 

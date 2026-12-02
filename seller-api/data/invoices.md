@@ -1,6 +1,7 @@
 # Lightning invoices
 
 Source: original notes written for this demo, 2026-12
+Summary: What a Lightning invoice contains and how to tell which network it is for.
 
 An invoice is a request for one payment. The receiver creates it and hands it to the payer as a long string, often shown as a QR code.
 
