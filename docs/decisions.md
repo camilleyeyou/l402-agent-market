@@ -54,6 +54,10 @@ client.total_spent(); client.receipts()
 ```
 
 There is also `with_lnd_rest(url, macaroon_hex, budget=, max_fee_sats=, ca_pem=)`.
+
+> **Phase 3 (2026-12-02):** against our lnd the agent passes `ca.pem` (not
+> lnd's own `tls.cert`, which rustls rejects) and a baked pay-only macaroon
+> (not `admin.macaroon`). See "Phase 3" below.
 Source: https://github.com/lightninglabs/L402sdk/blob/ab4d23e958aa6699b17271bb4d6f1bba42d70c05/crates/l402-python/src/lib.rs#L822-L1010
 
 LangChain tools: `l402_langchain.create_l402_client(backend="lnd-grpc", url=, tls_cert_path=, macaroon_path=, budget={...})`,

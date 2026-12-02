@@ -33,13 +33,15 @@ section() { printf '\n[%s]\n' "$*"; }
 py() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 lnc() { local node=$1; shift; docker compose exec -T "$node" lncli --network=regtest "$@" </dev/null; }
 # ev <run> '<expr>': evaluate a Python expression over the run's events.
-# E = all events, T(type) = events of one type, R = the report event.
+# E = all events, T(type) = events of one type, R = the report event,
+# C = the set of doc_ids cited in the answer as [doc_id].
 ev() {
   python3 - "$TMP/$1.jsonl" "$2" <<'EOF'
-import json, sys
+import json, re, sys
 E = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
 T = lambda t: [e for e in E if e["type"] == t]
 R = (T("report") or [{}])[-1]
+C = set(re.findall(r"\[([A-Za-z0-9._-]+)\]", R.get("answer", "")))
 print(eval(sys.argv[2]))
 EOF
 }
@@ -121,6 +123,8 @@ check "a budget event after every payment, spent going up by 25" \
 check "no refusal at 200 sats" [ "$(ev A 'len(T("refusal"))')" = 0 ]
 check "report built from the bought docs (each cited by doc_id)" \
   [ "$(ev A 'all("["+p["doc_id"]+"]" in R["answer"] for p in T("payment"))')" = True ]
+check "the answer cites only bought docs, at least one ($(ev A 'sorted(C)'))" \
+  [ "$(ev A 'bool(C) and C <= {b["doc_id"] for b in R["bought"]}')" = True ]
 check "report lists every purchase with its hash and the sats spent" \
   [ "$(ev A 'all(p["payment_hash"] in R["text"] for p in T("payment")) and (str(R["spent_sats"])+" sats spent") in R["text"] and R["spent_sats"]==25*len(T("payment"))')" = True ]
 check "task_finished spent_sats matches the payments" [ "$(ev A 'E[-1]["spent_sats"]==25*len(T("payment"))')" = True ]
@@ -138,6 +142,8 @@ check "the agent decided to buy the refused doc (the wallet, not the agent, said
   [ "$(ev B 'any(d["doc_id"]==T("refusal")[0]["doc_id"] and d["action"]=="buy" for d in T("decision"))')" = True ]
 check "budget event after the refusal: 25 spent, 5 left" \
   [ "$(ev B '(T("budget")[-1]["spent_sats"], T("budget")[-1]["remaining_sats"], T("budget")[-1]["seq"] > T("refusal")[0]["seq"])')" = "(25, 5, True)" ]
+check "the answer cites only the bought doc ($(ev B 'sorted(C)'))" \
+  [ "$(ev B 'bool(C) and C <= {b["doc_id"] for b in R["bought"]}')" = True ]
 check "report still comes, from the one bought doc, and names the refusal" \
   [ "$(ev B 'R.get("refused") is True and ("["+T("payment")[0]["doc_id"]+"]") in R["answer"] and "wallet refused" in R["text"] and "25 sats spent" in R["text"]')" = True ]
 
