@@ -1,0 +1,33 @@
+# lnget config — regtest, pays from lnd-buyer.
+# Keys checked against lnget v1.1.0 config/config.go (yaml tags). The
+# defaults are network: mainnet and a mainnet macaroon path, so both are set.
+l402:
+  max_cost_sats: 100
+  max_fee_sats: 10
+  payment_timeout: 60s
+  auto_pay: true
+
+http:
+  timeout: 30s
+  max_redirects: 10
+  allow_insecure: false
+
+ln:
+  mode: lnd
+  lnd:
+    host: lnd-buyer:10009
+    tls_cert: /lnd-buyer/tls.cert
+    macaroon: /lnd-buyer/data/chain/bitcoin/regtest/admin.macaroon
+    network: regtest
+
+output:
+  format: json
+  progress: false
+
+tokens:
+  dir: /root/.lnget/tokens
+
+# lnget v1.1.0's events DB migration fails on reruns ("duplicate column
+# name: scheme"). It only logs a warning; payments are unaffected. Off.
+events:
+  enabled: false

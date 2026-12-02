@@ -1,0 +1,19 @@
+# Real 402 from Aperture v0.6.3 (regtest), captured 2026-12-02 with:
+#   curl -i http://127.0.0.1:8081/v1/docs/sample-1
+# The macaroon is an unpaid challenge; the invoice is a 25-sat regtest invoice.
+
+HTTP/1.1 402 Payment Required
+Access-Control-Allow-Headers: Content-Type, Authorization, Grpc-Metadata-macaroon, WWW-Authenticate, Payment-Receipt
+Access-Control-Allow-Methods: GET, POST, OPTIONS
+Access-Control-Allow-Origin: *
+Access-Control-Expose-Headers: WWW-Authenticate, Payment-Receipt, Retry-After
+Cache-Control: no-store
+Content-Type: text/plain; charset=utf-8
+Www-Authenticate: LSAT macaroon="AgEEbHNhdAJCAAD6xhaHWw76WESl42sbf50rsVSTRm1QqTwSdLzCRd9OMl2XKa7dfv/k0x6Jt7FeDeGEM/oPwb23ThfTnkht5e0LAAIPc2VydmljZXM9ZG9jczowAAISZG9jc19jYXBhYmlsaXRpZXM9AAIbZG9jc192YWxpZF91bnRpbD0xNzk2MjIyODY5AAAGIG671kCVFotduNt4y7Mzi93NifRVD9NSs2hCaAO2wYMX", invoice="lnbcrt250n1p43qgv9pp5ltrpdp6mpma9s399ud43klua9wc4fy6xd4g2j0qjwj7vy3wlfceqdq8fs6rqvscqzzsxqyz5vqsp5p93x6rla4ku2an5e6r2w2gsd3rnxuv58ct9w7qqhtfw42ps2paxs9qxpqysgq0t77ylw30w6g4kk4ejj7usm7av8u2v37rqn4d94t38f8k50v5v39fqln2vvfcvxzzla5gghq8m8m3gzm6kcct77t86e3grpmpuv7grgpcua0gd"
+Www-Authenticate: L402 macaroon="AgEEbHNhdAJCAAD6xhaHWw76WESl42sbf50rsVSTRm1QqTwSdLzCRd9OMl2XKa7dfv/k0x6Jt7FeDeGEM/oPwb23ThfTnkht5e0LAAIPc2VydmljZXM9ZG9jczowAAISZG9jc19jYXBhYmlsaXRpZXM9AAIbZG9jc192YWxpZF91bnRpbD0xNzk2MjIyODY5AAAGIG671kCVFotduNt4y7Mzi93NifRVD9NSs2hCaAO2wYMX", invoice="lnbcrt250n1p43qgv9pp5ltrpdp6mpma9s399ud43klua9wc4fy6xd4g2j0qjwj7vy3wlfceqdq8fs6rqvscqzzsxqyz5vqsp5p93x6rla4ku2an5e6r2w2gsd3rnxuv58ct9w7qqhtfw42ps2paxs9qxpqysgq0t77ylw30w6g4kk4ejj7usm7av8u2v37rqn4d94t38f8k50v5v39fqln2vvfcvxzzla5gghq8m8m3gzm6kcct77t86e3grpmpuv7grgpcua0gd"
+X-Content-Type-Options: nosniff
+Date: Wed, 02 Dec 2026 13:47:49 GMT
+Content-Length: 17
+
+payment required
+

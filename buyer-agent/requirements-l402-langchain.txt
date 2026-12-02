@@ -1,0 +1,9 @@
+# Generated 2026-12-02 from https://pypi.org/pypi/l402sdk-langchain/0.2.1/json (digests.sha256),
+# one hash per published file (all wheels + sdist). See docs/decisions.md.
+# Not installable alone in hash-checking mode: it depends on langchain-core
+# and pydantic, which need hashes too. Phase 3 merges this pin into the full
+# hashed lock (only if l402sdk-langchain is used) and checks these hashes
+# survive unchanged.
+l402sdk-langchain==0.2.1 \
+    --hash=sha256:37df1f1a6d89bd84b0f356c81a962a0427c3d373cf35c4ff1ca29c489fc7c07c \
+    --hash=sha256:251d1bc6e7dc43b9079100dae28fe485c7ccde91e5faf0b1f642ace10f17da6b

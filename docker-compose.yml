@@ -1,0 +1,117 @@
+# l402-agent-market — regtest only. No real funds, ever.
+#
+# Phase 1: bitcoind, two lnd nodes, a stub seller API, and Aperture in front
+# of it. lnget is a tool container (profile "tools"), run on demand.
+#
+#   infra/scripts/init-network.sh   # bring up, fund, open channel, start aperture
+#                                   # (also the way to restart: it reconnects
+#                                   # the peers and re-copies Aperture's creds)
+#   scripts/check-phase1.sh         # prove the paywall works
+#
+# Every image is pinned by digest. Digests checked on Docker Hub, 2026-12-02.
+
+name: l402-agent-market
+
+x-lnd: &lnd
+  image: lightninglabs/lnd:v0.21.8-beta@sha256:f17b2944b1b76396cccbe58feac469b6cefb5f407557ac77f0880f136fb935f9
+  restart: unless-stopped
+  depends_on:
+    bitcoind:
+      condition: service_healthy
+
+services:
+  bitcoind:
+    image: bitcoin/bitcoin:32.1@sha256:d2454aaf2ff4ce1ebbc49f4aa05ed044c907b849a80a3f4c0ad23e488e50bbe0
+    restart: unless-stopped
+    command:
+      - -regtest
+      - -server
+      - -rpcuser=regtest
+      - -rpcpassword=regtest
+      - -rpcallowip=0.0.0.0/0
+      - -rpcbind=0.0.0.0
+      - -zmqpubrawblock=tcp://0.0.0.0:28332
+      - -zmqpubrawtx=tcp://0.0.0.0:28333
+      - -fallbackfee=0.00001
+      - -txindex=1
+    volumes:
+      - bitcoind-data:/home/bitcoin/.bitcoin
+    healthcheck:
+      test: ["CMD", "bitcoin-cli", "-regtest", "-rpcuser=regtest", "-rpcpassword=regtest", "getblockchaininfo"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  lnd-seller:
+    <<: *lnd
+    volumes:
+      - lnd-seller-data:/root/.lnd
+      - ./infra/lnd/lnd-seller.conf:/root/.lnd/lnd.conf:ro
+      # Writable here so init-network.sh can copy ONLY invoice.macaroon and
+      # tls.cert into it. Aperture mounts this volume read-only.
+      - aperture-creds:/aperture-creds
+    healthcheck:
+      test: ["CMD", "lncli", "--network=regtest", "getinfo"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  lnd-buyer:
+    <<: *lnd
+    volumes:
+      - lnd-buyer-data:/root/.lnd
+      - ./infra/lnd/lnd-buyer.conf:/root/.lnd/lnd.conf:ro
+    healthcheck:
+      test: ["CMD", "lncli", "--network=regtest", "getinfo"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  seller-api:
+    build: ./seller-api
+    image: l402-agent-market/seller-api:phase1
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  aperture:
+    image: lightninglabs/aperture:v0.6.3@sha256:7413bdabe91615a359e0ab462b06802b8f0ca988b3c2528783774922d35a4082
+    restart: unless-stopped
+    command: ["--configfile=/etc/aperture/aperture.yaml"]
+    depends_on:
+      lnd-seller:
+        condition: service_healthy
+      seller-api:
+        condition: service_healthy
+    volumes:
+      - ./infra/aperture/aperture.yaml:/etc/aperture/aperture.yaml:ro
+      # Only invoice.macaroon and tls.cert live in this volume. Never admin.macaroon.
+      - aperture-creds:/lnd-creds:ro
+      - aperture-data:/root/.aperture
+    ports:
+      - "127.0.0.1:8081:8081"
+
+  # Manual-testing client from Lightning Labs. Pays from lnd-buyer.
+  #   docker compose run --rm -T lnget --max-cost 100 http://aperture:8081/v1/docs/x
+  lnget:
+    build: ./infra/lnget
+    image: l402-agent-market/lnget:v1.1.0
+    profiles: ["tools"]
+    # lnget only accepts relative -o paths; downloads land in /tmp.
+    working_dir: /tmp
+    entrypoint: ["/lnget", "--config", "/etc/lnget/config.yaml"]
+    volumes:
+      - ./infra/lnget/config.yaml:/etc/lnget/config.yaml:ro
+      - lnd-buyer-data:/lnd-buyer:ro
+      - lnget-data:/root/.lnget
+
+volumes:
+  bitcoind-data:
+  lnd-seller-data:
+  lnd-buyer-data:
+  aperture-creds:
+  aperture-data:
+  lnget-data:

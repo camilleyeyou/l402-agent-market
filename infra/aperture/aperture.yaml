@@ -1,0 +1,48 @@
+# Aperture v0.6.3 — regtest only.
+# Every key below was checked against v0.6.3's sample-conf.yaml and config.go
+# (tag v0.6.3 -> commit bebc5c3), not only main. See docs/decisions.md.
+
+listenaddr: "0.0.0.0:8081"
+# Plain HTTP inside the compose network; regtest demo only.
+insecure: true
+debuglevel: "info"
+basedir: "/root/.aperture"
+
+dbbackend: "sqlite"
+sqlite:
+  dbfile: "/root/.aperture/aperture.db"
+
+authenticator:
+  network: "regtest"
+  lndhost: "lnd-seller:10009"
+  tlspath: "/lnd-creds/tls.cert"
+  # Aperture reads only <macdir>/invoice.macaroon. This directory holds
+  # nothing else (no admin.macaroon).
+  macdir: "/lnd-creds"
+
+# Set explicitly: the built-in default (10 challenges per hour per client
+# network) applies even when this key is omitted; measured on v0.6.3, the
+# 11th challenge gets 429. 1000/h with an equal burst leaves room for many
+# check runs and demo sessions.
+challengeratelimit:
+  requests: 1000
+  per: 1h
+  burst: 1000
+
+services:
+  # Paid: one full note per payment, 25 sats. Matched first.
+  - name: "docs"
+    hostregexp: '.*'
+    pathregexp: '^/v1/docs/.*$'
+    address: "seller-api:8000"
+    protocol: http
+    price: 25
+    timeout: 3600
+
+  # Free: health and search.
+  - name: "free"
+    hostregexp: '.*'
+    pathregexp: '^/(health|v1/search)$'
+    address: "seller-api:8000"
+    protocol: http
+    auth: "off"

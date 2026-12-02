@@ -1,0 +1,317 @@
+# Decisions
+
+Phase 0 answers, checked against the source on 2026-12-02. Links are pinned to
+the commits read:
+
+- aperture `6f2a6f0` (main). Newest Docker image is `v0.6.3`; tag `v0.6.4` has no image yet.
+- L402sdk `ab4d23e` (main), PyPI `l402sdk==0.2.1`, npm `@lightninglabs/l402-ai@0.2.1`
+- lightning-agent-tools `a94fcbf` (main)
+
+Phase 1 must re-check anything below that depends on the pinned Aperture image
+rather than on `main`.
+
+---
+
+## 1. Aperture network name on regtest
+
+**Answer: `network: "regtest"`.** `simnet` in the sample is only an example value.
+
+- `config.go` accepts `regtest`, `simnet`, `testnet`, `mainnet`, `signet`:
+  https://github.com/lightninglabs/aperture/blob/6f2a6f039c0f9a60d5f61d963870e8d4c688fc43/config.go#L67
+- The SDK's own regtest test stack uses `network: "regtest"` with
+  `macdir: ".../data/chain/bitcoin/regtest"`:
+  https://github.com/lightninglabs/L402sdk/blob/ab4d23e958aa6699b17271bb4d6f1bba42d70c05/tests/regtest/aperture/aperture.yaml
+- So does the toolkit's regtest template:
+  https://github.com/lightninglabs/lightning-agent-tools/blob/a94fcbff33b6ae5a18197908ae7b6f9be1a55592/skills/aperture/templates/aperture-regtest.yaml
+
+**Related finding:** Aperture loads only `invoice.macaroon` from `macdir`
+(`aperture.go`, `invoiceMacaroonName`), so mounting the seller's macaroon
+directory read-only is enough. It does not need `admin.macaroon`.
+https://github.com/lightninglabs/aperture/blob/6f2a6f039c0f9a60d5f61d963870e8d4c688fc43/aperture.go#L113-L115
+
+## 2. Python SDK surface
+
+**Answer: the Python docs are thin, but the binding is small, typed and has
+a real regtest integration test. That is enough to build on, so the buyer
+stays in Python.** The TypeScript fallback is not needed. (`l402-ai` would be
+the better choice only if the agent moved to the Vercel AI SDK.)
+
+The Python API, read from the PyO3 source rather than the README:
+
+```python
+from l402 import L402Client, Budget          # pip install l402sdk==0.2.1
+
+client = L402Client.with_lnd_grpc(
+    "https://lnd-buyer:10009",                # address
+    "/lnd/tls.cert",                          # tls_cert_path
+    "/lnd/data/chain/bitcoin/regtest/admin.macaroon",  # macaroon_path
+    budget=Budget(per_request_max=25, total_max=500),  # also hourly_max, daily_max, domain_budgets
+    max_fee_sats=10,
+)
+r = client.get(url)            # or client.post(url, body_json_str)
+r.status, r.paid, r.cached_token, r.receipt, r.json(), r.headers
+client.total_spent(); client.receipts()
+```
+
+There is also `with_lnd_rest(url, macaroon_hex, budget=, max_fee_sats=, ca_pem=)`.
+Source: https://github.com/lightninglabs/L402sdk/blob/ab4d23e958aa6699b17271bb4d6f1bba42d70c05/crates/l402-python/src/lib.rs#L822-L1010
+
+LangChain tools: `l402_langchain.create_l402_client(backend="lnd-grpc", url=, tls_cert_path=, macaroon_path=, budget={...})`,
+then `L402FetchTool(client=client)` (tool name `l402_fetch`; input is a URL string,
+or JSON `{"url","body"}` for POST), `L402BudgetTool(client=client)`, and
+`PaymentCallbackHandler(on_payment=..., max_payment_alert=..., on_alert=...)`.
+https://github.com/lightninglabs/L402sdk/blob/ab4d23e958aa6699b17271bb4d6f1bba42d70c05/packages/l402-langchain/src/l402_langchain/config.py
+https://github.com/lightninglabs/L402sdk/tree/ab4d23e958aa6699b17271bb4d6f1bba42d70c05/packages/l402-langchain
+
+Gotchas to design around:
+
+- **The README package names are wrong.** `pip install l402` installs an
+  unrelated Fewsats package. The real names are **`l402sdk`** (import `l402`)
+  and **`l402sdk-langchain`** (import `l402_langchain`). `l402-langchain` does
+  not exist on PyPI. Checked with the PyPI JSON API.
+- Calls are **synchronous** (each one blocks on an internal Tokio runtime).
+  In async LangGraph nodes, wrap them in `asyncio.to_thread`.
+- A budget refusal raises a plain **`ValueError("BudgetExceeded: ...")`**, so
+  we match on the prefix. Payment failures raise `RuntimeError("PaymentFailed: ...")`.
+- `post` takes only a body string, sent as `application/json`. Custom headers
+  cannot be set.
+- The token cache is **in memory and keyed by the exact URL string**. The
+  Python binding exposes no persistent store, so a restart forgets all tokens.
+- Status is alpha (0.2.x). Pin exact versions, with hashes (below).
+- The Python binding has **no mock Lightning backend**. `l402-mock` is a Rust
+  mock server, and the client still needs a real node to pay.
+  **Decided (2026-12-02):** our own small `PaymentClient` interface, a real
+  implementation wrapping `L402Client` (it owns `asyncio.to_thread` and the
+  `BudgetExceeded` text match), and a fake for unit tests and CI.
+  `check-phase3.sh` keeps at least one real paid call on regtest.
+
+**Hash pins (2026-12-02).** `buyer-agent/requirements-l402.txt` pins
+`l402sdk==0.2.1` with all 39 file hashes (every wheel plus the sdist),
+generated from PyPI's `digests.sha256`. It has no dependencies, so it
+installs alone with `pip install --require-hashes`. A `pip download` with
+`--require-hashes` verified one wheel on 2026-12-02.
+`buyer-agent/requirements-l402-langchain.txt` pins `l402sdk-langchain==0.2.1`
+(2 hashes). It needs `langchain-core` and `pydantic`, so in hash-checking
+mode it installs only as part of a full hashed lock (phase 3, if used).
+
+**Package provenance (checked 2026-12-02).** PyPI lists
+`github.com/lightninglabs/L402sdk` as homepage and repository for both
+`l402sdk` and `l402sdk-langchain`, but that is self-declared metadata.
+Stronger evidence: lightninglabs/L402sdk CI run
+[46647988984](https://github.com/lightninglabs/L402sdk/actions/runs/46647988984)
+(push to `main`, commit `ab4d23e`) has jobs "Publish to PyPI", finished
+12:54:20 UTC, and "Publish l402-langchain / Publish to PyPI", finished
+12:57:02 UTC, on 2026-12-01. PyPI shows `l402sdk` 0.2.1 uploaded at 12:53:23
+and `l402sdk-langchain` 0.2.1 at 12:56:59 that day. The workflow uploads
+with an API token (`secrets.PYPI_API_TOKEN`), not trusted publishing, so
+PyPI has no signed attestation (the provenance endpoint returns 404).
+
+Plan: the agent pays through `PaymentClient` rather than `L402FetchTool`,
+so each step can emit the events the screen needs. Keep
+`l402sdk-langchain` out unless it saves real code.
+
+## 3. Charging per answer (token reuse)
+
+> **Superseded in part (2026-12-02):** the research below talks about
+> `/v1/answer/...`. The decided design sells **one doc per payment** at
+> `GET /v1/docs/{doc_id}`; see "Decided" at the end of this section. The
+> reasoning (time pass vs metering, per-URL cache, path binding) still holds.
+
+**Answer: neither option fits.** A short timeout sells a time pass: inside the
+window, every answer is free. Metering is built for LLM token bundles: it
+needs a `"model"` key in the request body, a `pricesrpc` price server
+(`meterd`) and per-model token rates. Neither gives one payment per answer.
+
+**Recommendation: give each answer its own URL, e.g. `GET /v1/answer/{doc_id}`,
+with a static `price: 25`.** The SDK caches tokens per exact URL, so each new
+answer URL gets a fresh 402 and a fresh 25-sat payment. Re-reading an answer
+already bought reuses the cached token for free, which is the behaviour we
+want. Keep `timeout` modest (e.g. 3600 s) as hygiene.
+
+**Limit, stated plainly:** with a static price, Aperture binds the token to
+the *service*, not the path. A client that copied the token by hand could
+read other answers with it. Our agent won't, but the server does not enforce
+it. lnget makes this visible: it caches **per domain**, so in manual tests a
+second answer would go through on the first token.
+
+**Upgrade path if server-side enforcement is wanted:** set
+`dynamicprice.enabled: true` (not `metered`). Aperture then names each token's
+resource as service name plus request path, so a token works only for the
+exact answer it bought. This needs a tiny gRPC server that implements only
+`GetPrice`, returning 25. It is Aperture's documented extension point, not a
+custom L402 implementation, but it adds one service.
+
+Sources:
+- Metering design and the `model` requirement: https://github.com/lightninglabs/aperture/blob/6f2a6f039c0f9a60d5f61d963870e8d4c688fc43/docs/metering.md and the `metered` comment in https://github.com/lightninglabs/aperture/blob/6f2a6f039c0f9a60d5f61d963870e8d4c688fc43/sample-conf.yaml#L341-L368
+- Per-path token naming: https://github.com/lightninglabs/aperture/blob/6f2a6f039c0f9a60d5f61d963870e8d4c688fc43/proxy/service.go#L194-L204 and the "Public paths" section of the README
+- SDK per-URL cache: https://github.com/lightninglabs/L402sdk/blob/ab4d23e958aa6699b17271bb4d6f1bba42d70c05/crates/l402-core/src/client.rs#L298-L345
+- lnget per-domain cache: https://github.com/lightninglabs/lightning-agent-tools/blob/a94fcbff33b6ae5a18197908ae7b6f9be1a55592/skills/lnget/SKILL.md (sections "Token Management" and "L402 Flow")
+- Price server API: https://github.com/lightninglabs/aperture/tree/6f2a6f039c0f9a60d5f61d963870e8d4c688fc43/pricesrpc
+
+**Decided (2026-12-02): one payment = one doc.** The paid endpoint is
+`GET /v1/docs/{doc_id}` (no query string). It returns the full note
+(title, body, source) at a static 25 sats, matched by Aperture
+`pathregexp: '^/v1/docs/.*$'`. The seller does search only, with no LLM;
+the buyer agent writes the answer from the docs it bought.
+
+- **Phases 1–4 (static price):** enforced by the client. The SDK caches per
+  exact URL, so each new doc is one purchase and re-fetching a bought doc
+  is free. Phase 2 measures whether a doc A token opens doc B (expected:
+  yes) and records the result here.
+- **Phase 5 stretch 1 (GetPrice pricer, `dynamicprice.enabled`, capped at
+  half a day):** enforced by the server. Aperture binds each token to its
+  exact doc path, and the doc A → doc B check must then return 402.
+
+One payment buys one doc in both modes.
+
+MPP "charge" (Aperture's `authscheme: "mpp"`) is single-use per request on
+unmetered services, which is exactly per-answer. But the L402 SDK does not
+speak the Payment scheme, so it is ruled out for this project.
+
+## 4. What the 402 response contains
+
+From `auth/authenticator.go` and `proxy/proxy.go` (`handlePaymentRequired`),
+for a plain HTTP request with MPP off:
+
+- Status `402 Payment Required`.
+- **Two** `WWW-Authenticate` headers, in this order:
+  `LSAT macaroon="<base64>", invoice="<bolt11>"` (legacy, first on purpose),
+  then `L402 macaroon="<base64>", invoice="<bolt11>"`. The parameters are
+  identical. The macaroon is **standard base64**, and the regtest invoice
+  starts `lnbcrt250n…` for 25 sats.
+- `Cache-Control: no-store`, CORS headers, and a `text/plain` body
+  `payment required`.
+- If MPP were on, a third `WWW-Authenticate: Payment ...` header and an
+  RFC 9457 JSON problem body would appear.
+- The client then sends `Authorization: L402 <macaroon>:<preimage_hex>`.
+
+Sources:
+https://github.com/lightninglabs/aperture/blob/6f2a6f039c0f9a60d5f61d963870e8d4c688fc43/auth/authenticator.go#L94-L132,
+https://github.com/lightninglabs/aperture/blob/6f2a6f039c0f9a60d5f61d963870e8d4c688fc43/proxy/proxy.go#L1476-L1595,
+https://github.com/lightninglabs/docs.lightning.engineering/blob/master/the-lightning-network/l402/protocol-specification.md
+
+Phase 1 captured a real one: `docs/sample-402.txt` (see "Phase 1" below).
+
+**Related finding: challenge rate limit.** Aperture limits 402 challenges to
+**10 per hour per client network** by default (`challengeratelimit`), even
+when the key is omitted. Inside Docker the agent is one client, so a demo
+that buys more than 10 docs an hour gets `429`. Set it higher (or
+`requests: 0`) in our regtest config.
+https://github.com/lightninglabs/aperture/blob/6f2a6f039c0f9a60d5f61d963870e8d4c688fc43/sample-conf.yaml#L168-L175
+
+## 5. Lightning docs as the knowledge base
+
+**Decided (2026-12-02):** the knowledge base is the author's own notes in
+`seller-api/data/`. No Lightning docs.
+
+**Answer: not cleared. Use your own documents.** The docs site source
+(github.com/lightninglabs/docs.lightning.engineering) has no LICENSE file
+(GitHub reports `license: null`), and the README and the L402 page carry no
+licence or reuse statement. The L402 spec repo (github.com/lightninglabs/L402)
+also has no licence. Without a licence, default copyright applies. Quoting
+short passages with a link is probably fine, but shipping the docs as a
+dataset in a public repo is not something we can assume.
+https://docs.lightning.engineering/the-lightning-network/l402
+
+The code repos are fine to depend on: Aperture is MIT and L402sdk is
+MIT OR Apache-2.0 (LICENSE files in each repo).
+
+---
+
+## Summary
+
+**Confirmed**
+- `network: "regtest"`. Aperture needs only `invoice.macaroon`.
+- The Python SDK (`l402sdk==0.2.1`) is usable: `L402Client.with_lnd_grpc(..., budget=Budget(...))`, `get/post`, receipts, `total_spent`.
+- The 402 format: two `WWW-Authenticate` headers (LSAT, then L402) carrying a base64 macaroon and a bolt11 invoice.
+- Metering and time passes don't give one payment per item. One URL per item does, with the SDK.
+
+**Decided (2026-12-02)**
+- One payment = one doc: `GET /v1/docs/{doc_id}` returns the full note. The seller does search only, with no LLM; the agent writes the answer.
+- Pay-per-doc is enforced by the client in phases 1–4. The pricer is phase 5 stretch 1, ahead of the MCP server, capped at half a day.
+- The knowledge base is the author's own notes, at least 12 of them.
+- Buyer payments go through our `PaymentClient` (real + fake).
+- Check scripts match payments to lnd-seller invoices by payment hash, not by counts or totals.
+- `l402sdk` and `l402sdk-langchain` 0.2.1 trace to a lightninglabs/L402sdk CI publish run, and are hash-pinned in `buyer-agent/` (see question 2).
+
+**Still open**
+- ~~Behaviour on the pinned image (`v0.6.3`) versus `main`~~: verified in phase 1, as predicted (see "Phase 1" below).
+- Whether a doc A token opens doc B. Phase 2 measures it.
+
+**Changes applied** (2026-12-02, in docs/architecture.md, CLAUDE.md and prompts/)
+1. The paid endpoint is `GET /v1/docs/{doc_id}`, one URL per doc, matched by `^/v1/docs/.*$`.
+2. `challengeratelimit` is set explicitly in `infra/aperture/aperture.yaml`.
+3. Python package names: `l402sdk` (and `l402sdk-langchain` if used), hash-pinned.
+4. The real `PaymentClient` wraps the sync SDK in `asyncio.to_thread` and turns `ValueError("BudgetExceeded…")` into a typed refusal.
+5. Step 3 of the flow: the 402 carries two challenge headers (LSAT and L402).
+6. `seller-api/data/` holds your own notes, not the Lightning docs.
+7. Phase 5 stretch 1: one extra service, a `GetPrice`-only pricer, for server-side enforcement.
+8. Phase 1, 2, 3 and 4 checks match by payment hash.
+
+---
+
+## Phase 1: network and paywall (verified 2026-12-02)
+
+**Aperture image.** `lightninglabs/aperture:v0.6.3@sha256:7413bdabe91615a359e0ab462b06802b8f0ca988b3c2528783774922d35a4082`
+(multi-arch index; amd64 `sha256:3f03f19e…`, arm64 `sha256:90d3c75e…`), from
+the Docker Hub tags API. Git tag `v0.6.3` (annotated tag object `560177e`) points
+at commit `bebc5c3`; the keys below were read at that tag, not main.
+
+**Checked on v0.6.3, as predicted.** `authenticator.network: "regtest"` is a
+valid choice ([config.go#L64](https://github.com/lightninglabs/aperture/blob/v0.6.3/config.go#L64)).
+Aperture reads only `invoice.macaroon` from `macdir` ([aperture.go#L107](https://github.com/lightninglabs/aperture/blob/v0.6.3/aperture.go#L107)).
+`challengeratelimit` takes `requests`, `per`, `burst` ([sample-conf.yaml#L160-L167](https://github.com/lightninglabs/aperture/blob/v0.6.3/sample-conf.yaml#L160-L167),
+[proxy/challenge_limit.go](https://github.com/lightninglabs/aperture/blob/v0.6.3/proxy/challenge_limit.go)).
+
+**Rate limit measured.** With the key omitted, a throwaway v0.6.3 instance
+returned 402 ten times, then `429 Too Many Requests` with `Retry-After: 360`.
+Our config sets `requests: 1000, per: 1h, burst: 1000`; `check-phase1.sh`
+fires 15 in a row and gets 15 × 402.
+
+**Free paths are a second service with `auth: "off"`.** `authwhitelistpaths`
+only applies to paths the service's own `pathregexp` matches, and the paid
+service matches only `^/v1/docs/.*$`. `"off"` is valid in v0.6.3's `ParseLevel`
+([auth/config.go](https://github.com/lightninglabs/aperture/blob/v0.6.3/auth/config.go)).
+
+**Aperture sees only two files.** lnd-seller writes to its own volume.
+`init-network.sh` copies just `invoice.macaroon` and `tls.cert` into the
+`aperture-creds` volume, which Aperture mounts read-only as `/lnd-creds`.
+
+**Nodes.** `bitcoin/bitcoin:32.1` and `lightninglabs/lnd:v0.21.8-beta`, the
+same digests as L402sdk's own regtest stack (re-checked on Docker Hub).
+Wallets use `noseedbackup=true` (auto-created and auto-unlocked, so init is
+rerunnable; regtest only). `tlsextradomain=<service name>` and
+`tlsdisableautofill=true`; both certs list `DNS:lnd-seller` / `DNS:lnd-buyer`.
+**No `tlsautorefresh`:** tested, it re-issues the cert whenever a container is
+recreated (its id/IP are in the SANs), and Aperture's copy then fails with
+`x509: certificate signed by unknown authority` (HTTP 500 instead of 402).
+Without it the cert survives `docker compose down`/`up`. `init-network.sh`
+re-copies it to Aperture on every run anyway.
+Gotcha: in lnd v0.21 `listchannels` `chan_id` is a hex id; `scid` is the
+numeric short channel id.
+
+**402 vs prediction.** Matches §4: two headers, LSAT then L402, the same
+base64 macaroon and the same `lnbcrt250n…` invoice, `Cache-Control: no-store`,
+`text/plain` body `payment required`. Differences, all cosmetic: Go writes the
+header name as `Www-Authenticate` (checks must match case-insensitively), and
+there is an extra `X-Content-Type-Options: nosniff`. The seller invoice memo
+is `L402`. Raw capture: `docs/sample-402.txt`.
+
+**lnget.** Pinned at `v1.1.0` (commit `c855f41`). Built from a tag checkout
+because its go.mod has a `replace` directive, so `go install …@v1.1.0` fails.
+It runs from a `scratch` image (static, CGO off), which needs a `/tmp` for
+token files. Its v1.1.0 config struct has real yaml tags (`tls_cert`,
+`macaroon`, `network`), so the SKILL.md warning about `config init` key names
+doesn't apply; we write the config by hand anyway.
+[config/config.go](https://github.com/lightninglabs/lnget/blob/v1.1.0/config/config.go)
+
+**How the check finds lnget's payment.** lnget's `--json` result has no
+payment hash, but its token store does: `lnget tokens show aperture:8081 --json`
+→ `payment_hash` (the domain key keeps non-standard ports). The check
+clears that token first, so every run pays again, then asserts the hash is
+`SUCCEEDED` on lnd-buyer and `SETTLED` at 25 sats on lnd-seller.
+
+**lnget quirks.** `-o` must be a relative path (the container's working dir
+is `/tmp`). `--json --print-body` embeds the response body in the JSON. The
+v1.1.0 events DB logs a migration error on reruns ("duplicate column name:
+scheme"), so `events.enabled: false`.

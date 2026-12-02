@@ -1,0 +1,125 @@
+# Architecture
+
+Three parts run on a private test network (regtest): a seller, a buyer and a screen.
+
+- **Seller.** A small Knowledge API over a document set (the author's own
+  short notes in `seller-api/data/`). It does search only, with no LLM:
+  free search returns titles and previews, and a paid endpoint returns one
+  full note. It knows nothing about payments. Aperture, Lightning Labs'
+  paywall proxy, sits in front of it and acts as the cashier.
+- **Buyer.** A research agent with its own Lightning wallet and a fixed sats
+  budget. It reads free previews, decides which docs to buy, pays, and
+  writes the answer itself from the docs it bought.
+- **Screen.** A web page that shows the agent's steps, each payment, and the
+  budget going down.
+- **Money.** Two Lightning nodes (one per side) joined by a payment channel,
+  on a local Bitcoin test chain. Nothing touches real funds.
+
+## One paid request, step by step
+
+1. The agent calls `GET /v1/search?q=` and gets a title, a short preview and
+   a `doc_id` for each result.
+2. It decides one result is worth buying and requests
+   `GET /v1/docs/{doc_id}`, with no token.
+3. Aperture replies `402 Payment Required` with two `WWW-Authenticate`
+   headers, `LSAT ...` and then `L402 ...`, each carrying the same macaroon
+   (an unpaid ticket, base64) and Lightning invoice.
+4. The L402 SDK checks the budget. If the price fits, it pays the invoice from
+   the buyer's node and receives the preimage (the proof of payment).
+5. The SDK repeats the request with the header
+   `Authorization: L402 <macaroon>:<preimage>`.
+6. Aperture verifies the token and forwards the request. The Knowledge API
+   returns the full note: title, body, source.
+7. The agent records the purchase, including the full payment hash. The
+   screen updates the ledger and the budget meter.
+8. Once it has bought what it needs (or the budget says no), the agent
+   writes the answer from the bought docs and says so if they don't
+   answer the question.
+
+If the price does not fit the budget, step 4 refuses before any payment is
+sent. The SDK raises `ValueError("BudgetExceeded: ...")`. Our real
+`PaymentClient` turns that into a typed refusal, and the agent works with
+what it already has.
+
+### How pay-per-doc works
+
+One payment buys one doc. The SDK caches each token under the exact URL it
+paid for, so every new `/v1/docs/{doc_id}` URL gets a fresh 402 and a fresh
+25-sat payment. Fetching a doc already bought reuses the cached token for
+free. Aperture's static price binds a token to the service, not the path,
+so in phases 1–4 this is enforced by the client, not the server. Phase 2
+measures whether a token for doc A opens doc B. The phase 5 stretch
+`pricer/` (Aperture `dynamicprice`) binds each token to its exact doc path
+on the server side. Either way, one payment buys one doc. Details and
+sources are in `docs/decisions.md`.
+
+### Payment boundary in the buyer
+
+The agent never calls the SDK directly. It uses a small `PaymentClient`
+interface with two implementations:
+
+- **Real:** wraps `l402.L402Client` (lnd-buyer over gRPC). It runs the
+  blocking calls with `asyncio.to_thread` and maps `BudgetExceeded` to a
+  typed refusal.
+- **Fake:** an in-memory version for unit tests and CI.
+
+## Stack
+
+| Part | Choice |
+| --- | --- |
+| Paywall | Aperture (github.com/lightninglabs/aperture), image pinned at `v0.6.3` by digest |
+| Payment client | L402 SDK (github.com/lightninglabs/L402sdk), PyPI `l402sdk==0.2.1`, hash-pinned |
+| Manual testing | lnget, from github.com/lightninglabs/lightning-agent-tools |
+| Test network | bitcoind + two lnd nodes on regtest, in Docker Compose |
+| Knowledge API | Python, FastAPI, a small search index, no LLM |
+| Agent | Python, LangGraph, a Claude model through the Anthropic API; payments via `PaymentClient` |
+| Screen | React + TypeScript (Vite), live updates over server-sent events |
+| Stretch 1 | `pricer/`: a GetPrice-only `pricesrpc` server so Aperture binds each token to one doc path |
+| Stretch 2 | A small TypeScript MCP server exposing the paid API as one tool |
+
+## Aperture settings that matter
+
+- `authenticator.network: "regtest"`.
+- Aperture reads only `invoice.macaroon` (plus `tls.cert`) from lnd-seller.
+  Mount just those files read-only.
+- `challengeratelimit` is set explicitly. The built-in default, 10 challenges
+  per hour per client network, applies even when the key is omitted, and a
+  demo run would hit it.
+- The paid service matches `^/v1/docs/.*$`. `/health` and `/v1/search` are free.
+
+## Checks match on payment hashes
+
+Every check script ties a payment to a settled invoice on lnd-seller by
+payment hash, never by counting invoices or comparing totals. Earlier phases
+and reruns leave settled invoices behind, so counts and totals drift.
+
+## Repo layout
+
+```
+l402-agent-market/
+  README.md
+  CLAUDE.md
+  Makefile                 # make setup | make up | make demo | make down
+  docker-compose.yml       # bitcoind, lnd-seller, lnd-buyer, aperture, api, agent, web
+  .env.example
+  infra/
+    aperture/aperture.yaml
+    scripts/init-network.sh   # mine blocks, fund buyer, open channel
+  seller-api/              # FastAPI: /v1/search (free), /v1/docs/{doc_id} (paid)
+    app/
+    data/                  # the author's own short notes, at least 12
+    tests/
+  buyer-agent/             # LangGraph agent + event stream
+    requirements-l402.txt            # l402sdk==0.2.1, hash-pinned
+    requirements-l402-langchain.txt  # l402sdk-langchain==0.2.1, hash-pinned, only if used
+    agent/
+    tests/
+  web/                     # React + TypeScript screen
+  pricer/                  # stretch 1: GetPrice-only pricesrpc server
+  mcp-server/              # stretch 2: paid API as an MCP tool
+  prompts/                 # one build prompt per phase
+  docs/
+    architecture.md
+    decisions.md           # token reuse choice, budget rules, what was verified
+    sample-402.txt         # real 402 captured in phase 1
+```
