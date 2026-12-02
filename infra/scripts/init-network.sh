@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Bring up the regtest network and the paywall. Safe to run twice.
 #
+#   0. give lnd-buyer a CA-signed TLS cert (infra/scripts/buyer-tls.sh)
 #   1. start bitcoind, lnd-seller, lnd-buyer, seller-api
 #   2. create/load the miner wallet, mine until coins are mature
 #   3. fund lnd-buyer (skipped if it already has funds or a channel)
 #   4. open a 1,000,000 sat channel buyer -> seller (skipped if one exists)
 #   5. mine confirmations, wait until the channel is active
-#   6. copy ONLY invoice.macaroon + tls.cert for Aperture, start Aperture
+#   6. bake the agent's pay-only macaroon into agent-creds
+#   7. copy ONLY invoice.macaroon + tls.cert for Aperture, start Aperture
 #
 # Regtest only. Needs docker and python3 on the host (no jq).
 set -euo pipefail
@@ -38,6 +40,20 @@ wait_synced() {
   echo "error: $node not synced to chain after 60s" >&2; return 1
 }
 
+log "lnd-buyer TLS cert (CA-signed, so the L402 SDK accepts it)"
+# Before lnd-buyer starts: on a fresh volume lnd then uses this cert instead
+# of generating its own. Exit 10 = a new cert was written.
+tls_rc=0
+docker compose run --rm -T buyer-tls </dev/null || tls_rc=$?
+case "$tls_rc" in
+  0) ;;
+  10) if [ -n "$(docker compose ps -q lnd-buyer)" ]; then
+        echo "restarting lnd-buyer to load the new cert"
+        docker compose restart lnd-buyer
+      fi ;;
+  *) echo "error: buyer-tls failed ($tls_rc)" >&2; exit 1 ;;
+esac
+
 log "Starting bitcoind, lnd-seller, lnd-buyer, seller-api"
 docker compose up -d --quiet-pull --wait bitcoind lnd-seller lnd-buyer seller-api
 
@@ -62,6 +78,17 @@ else
   log "Miner balance $bal BTC is low; mining 101 more blocks"
   mine 101
 fi
+
+# lnd reports "not synced" (and refuses ConnectPeer: "server is still in the
+# process of starting") while the newest block is old. After the stack sat
+# idle for hours, one fresh block is enough.
+tip_age=$(btc getblockheader "$(btc getbestblockhash)" | py "__import__('time').time() - d['time']")
+if python3 -c "import sys; sys.exit(0 if float('$tip_age') > 1800 else 1)"; then
+  log "Newest block is $(printf '%.0f' "$tip_age")s old; mining 1 so lnd counts as synced"
+  mine 1
+fi
+wait_synced lnd-seller
+wait_synced lnd-buyer
 
 seller_pub=$(lnc lnd-seller getinfo | py 'd["identity_pubkey"]')
 echo "lnd-seller pubkey: $seller_pub"
@@ -133,6 +160,13 @@ docker compose exec -T lnd-seller sh -c '
   cp /root/.lnd/data/chain/bitcoin/regtest/invoice.macaroon /aperture-creds/invoice.macaroon
   chmod 0444 /aperture-creds/tls.cert /aperture-creds/invoice.macaroon
   ls /aperture-creds'
+
+log "Baking the agent's pay-only macaroon (no admin.macaroon for the agent)"
+# offchain:write pays invoices, offchain:read reads payments and channel
+# balance, info:read is getinfo. No onchain, no invoices, no peers.
+lnc lnd-buyer bakemacaroon --save_to /agent-creds/pay.macaroon \
+  offchain:read offchain:write info:read >/dev/null
+docker compose exec -T lnd-buyer sh -c 'chmod 0444 /agent-creds/pay.macaroon && ls /agent-creds'
 
 log "Starting Aperture"
 # Recreate so it reconnects with the current creds.

@@ -63,6 +63,25 @@ interface with two implementations:
   typed refusal.
 - **Fake:** an in-memory version for unit tests and CI.
 
+One `PaymentClient` (so one SDK budget and token cache) per task. The agent
+reaches lnd-buyer with only `ca.pem` and a baked pay-only macaroon
+(`offchain:read`, `offchain:write`, `info:read`) from the read-only
+`agent-creds` volume. lnd-buyer's TLS cert is CA-signed because the SDK's
+rustls client rejects lnd's self-signed CA cert (see `docs/decisions.md`,
+phase 3).
+
+### Agent graph and API
+
+LangGraph nodes: `plan` (Claude picks 1–3 search queries) → `search` (free
+`/v1/search`) → `decide` (buy or skip, one-line reason, per candidate) ⇄
+`buy` (`/v1/docs/{doc_id}` through `PaymentClient`) → `report` (Claude
+writes the answer from the bought docs only; code appends what was bought
+and the sats spent). A budget refusal ends buying and goes to `report`.
+
+`POST /tasks` starts a task; `GET /tasks/{id}/events` streams its JSON
+events over SSE (schema in `buyer-agent/agent/events.py`). The agent
+listens on `127.0.0.1:8090`.
+
 ## Stack
 
 | Part | Choice |
@@ -104,15 +123,18 @@ l402-agent-market/
   .env.example
   infra/
     aperture/aperture.yaml
-    scripts/init-network.sh   # mine blocks, fund buyer, open channel
+    scripts/init-network.sh   # mine blocks, fund buyer, open channel, creds
+    scripts/buyer-tls.sh      # CA-signed TLS cert for lnd-buyer (the SDK needs it)
   seller-api/              # FastAPI: /v1/search (free), /v1/docs/{doc_id} (paid)
     app/
     data/                  # original notes written for this demo, at least 12
     tests/
   buyer-agent/             # LangGraph agent + event stream
-    requirements-l402.txt            # l402sdk==0.2.1, hash-pinned
-    requirements-l402-langchain.txt  # l402sdk-langchain==0.2.1, hash-pinned, only if used
-    agent/
+    requirements.in / requirements.txt   # full hashed lock (lock.sh)
+    requirements-l402.txt            # l402sdk==0.2.1, hash-pinned (the lock must match it)
+    requirements-l402-langchain.txt  # l402sdk-langchain==0.2.1, hash-pinned, not used
+    lock.sh                  # regenerate the lock; --check verifies the l402sdk hashes
+    agent/                   # payment.py, llm.py, graph.py, events.py, server.py
     tests/
   web/                     # React + TypeScript screen
   pricer/                  # stretch 1: GetPrice-only pricesrpc server

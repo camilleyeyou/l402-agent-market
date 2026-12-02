@@ -1,0 +1,9 @@
+# Top-level runtime deps. Compiled to requirements.txt (every package pinned
+# with hashes) by: see the header of requirements.txt.
+l402sdk==0.2.1
+langgraph
+anthropic
+fastapi
+uvicorn
+httpx
+pydantic

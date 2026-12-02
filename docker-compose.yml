@@ -8,6 +8,7 @@
 #                                   # the peers and re-copies Aperture's creds)
 #   scripts/check-phase1.sh         # prove the paywall works
 #   scripts/check-phase2.sh         # ten questions buy ten docs; token reuse
+#   scripts/check-phase3.sh         # the buyer agent buys docs and reports (needs ANTHROPIC_API_KEY in .env)
 #
 # Every image is pinned by digest. Digests checked on Docker Hub, 2026-12-02.
 
@@ -62,6 +63,9 @@ services:
     volumes:
       - lnd-buyer-data:/root/.lnd
       - ./infra/lnd/lnd-buyer.conf:/root/.lnd/lnd.conf:ro
+      # Writable here so init-network.sh can bake the agent's pay-only
+      # macaroon into it. buyer-agent mounts this volume read-only.
+      - agent-creds:/agent-creds
     healthcheck:
       test: ["CMD", "lncli", "--network=regtest", "getinfo"]
       interval: 5s
@@ -97,6 +101,56 @@ services:
     ports:
       - "127.0.0.1:8081:8081"
 
+  # The buyer agent (phase 3): LangGraph + Claude, pays through the L402 SDK
+  # from lnd-buyer. It sees only ca.pem and a pay-only macaroon
+  # (offchain:read, offchain:write, info:read), never admin.macaroon.
+  #   POST http://127.0.0.1:8090/tasks   GET /tasks/{id}/events (SSE)
+  buyer-agent:
+    image: l402-agent-market/buyer-agent:phase3
+    build:
+      context: ./buyer-agent
+      target: runtime
+    restart: unless-stopped
+    depends_on:
+      lnd-buyer:
+        condition: service_healthy
+      aperture:
+        condition: service_started
+    environment:
+      # From .env (not in git). Empty means every model call fails and the
+      # agent falls back; check-phase3.sh refuses to run without it.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AGENT_MODEL: claude-opus-5-5
+      SELLER_URL: http://aperture:8081
+      DOC_PRICE_SATS: "25"
+      BUDGET_PER_REQUEST_SATS: "50"
+      BUDGET_TOTAL_SATS: "200"
+      MAX_FEE_SATS: "10"
+      LND_GRPC_URL: https://lnd-buyer:10009
+      LND_TLS_CERT: /agent-creds/ca.pem
+      LND_MACAROON: /agent-creds/pay.macaroon
+    volumes:
+      - agent-creds:/agent-creds:ro
+    ports:
+      - "127.0.0.1:8090:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # One-shot (init-network.sh): gives lnd-buyer a CA-signed TLS cert, which
+  # the L402 SDK's rustls client needs, and hands ca.pem to the agent.
+  # See infra/scripts/buyer-tls.sh and docs/decisions.md (phase 3).
+  buyer-tls:
+    image: python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c
+    profiles: ["tools"]
+    entrypoint: ["sh", "/buyer-tls.sh"]
+    volumes:
+      - ./infra/scripts/buyer-tls.sh:/buyer-tls.sh:ro
+      - lnd-buyer-data:/lnd
+      - agent-creds:/agent-creds
+
   # Manual-testing client from Lightning Labs. Pays from lnd-buyer.
   #   docker compose run --rm -T lnget --max-cost 100 http://aperture:8081/v1/docs/x
   lnget:
@@ -118,3 +172,4 @@ volumes:
   aperture-creds:
   aperture-data:
   lnget-data:
+  agent-creds:

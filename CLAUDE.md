@@ -29,6 +29,8 @@ Runs only on regtest. No real funds, ever.
 - Pin every image and package version.
 - No secrets in git. Macaroons and certs are read from mounted volumes.
   Aperture gets only lnd-seller's invoice.macaroon and tls.cert.
+  The buyer agent gets only lnd-buyer's ca.pem and a baked pay-only
+  macaroon (offchain:read, offchain:write, info:read), via agent-creds.
 - Aperture config sets challengeratelimit explicitly. Its default of 10
   challenges per hour per client applies even when the key is omitted.
 - L402 SDK calls block. The real PaymentClient runs them with

@@ -373,3 +373,85 @@ doc B. The script prints the status and the payment flag, so the change shows.
 loop eat the loop's stdin (only the first doc got bought); the helpers
 redirect `</dev/null`. `check-phase1.sh` now buys a real doc_id from the
 free search, since unknown ids return 404.
+
+---
+
+## Phase 3: buyer agent (verified 2026-12-02)
+
+**lnd-buyer needs a CA-signed TLS cert.** lnd's own cert is self-signed with
+`CA:TRUE` + `keyCertSign`; the SDK's tonic/reqwest clients (rustls/webpki)
+reject a CA cert as the server's cert, so both `with_lnd_grpc` and
+`with_lnd_rest` fail with "transport error". The SDK's own regtest stack
+does the same fix ([gen-lnd-tls.sh](https://github.com/lightninglabs/L402sdk/blob/ab4d23e958aa6699b17271bb4d6f1bba42d70c05/tests/regtest/scripts/gen-lnd-tls.sh)).
+`infra/scripts/buyer-tls.sh` (the `buyer-tls` tool service, run by
+init-network.sh) writes a CA-signed, `CA:FALSE` leaf as lnd-buyer's own
+`tls.cert`/`tls.key` and discards the CA key. lncli and lnget (Go) accept the
+leaf as their trust root, so phases 1–2 are unchanged and still pass; only
+the agent gets `ca.pem`. lnd-seller and Aperture are untouched.
+
+**A stale chain tip stalls lnd.** After the stack sat idle for hours, a
+restarted lnd stayed "not synced" and refused `ConnectPeer` ("server is
+still in the process of starting") until a new block arrived.
+init-network.sh now mines one block when the tip is older than 30 minutes
+and waits for both nodes to sync before connecting.
+
+**The agent gets a pay-only macaroon, never admin.macaroon.** init-network.sh
+bakes `offchain:read offchain:write info:read` into the `agent-creds`
+volume (with `ca.pem`), which the agent mounts read-only and reads as
+`nobody`. Verified enough for the SDK to pay (spike, then check-phase3).
+`admin.macaroon` is `0640 root` anyway, so a non-root agent couldn't read it.
+
+**SDK behaviour confirmed on regtest** (l402sdk 0.2.1, linux wheel):
+a budget refusal is `ValueError("BudgetExceeded: budget exceeded: invoice
+and reserved spending exceed budget")`; `receipt.payment_hash` is the
+64-hex hash lnd-seller's `lookupinvoice` accepts; re-fetching a bought URL
+returns `cached_token=True, receipt=None` (so `RealPaymentClient` remembers
+url → hash). The SDK reserves amount + fee and clamps the fee to what is
+left ([budget.rs](https://github.com/lightninglabs/L402sdk/blob/ab4d23e958aa6699b17271bb4d6f1bba42d70c05/crates/l402-core/src/budget.rs)),
+so a 30-sat total buys exactly one 25-sat doc.
+
+**The wallet is the only budget authority.** `decide` sees the price and
+budget left but is told to judge relevance only; the buy always goes through
+`PaymentClient` and the SDK's `Budget` says no. Otherwise the 30-sat run
+would skip instead of showing a refusal, and the model could be talked past
+a limit it enforced itself. check-phase3 asserts the agent decided to buy
+the doc the wallet refused.
+
+**One SDK client per task.** Budget and token cache live in the
+`L402Client`, so a shared client would carry spend across tasks and serve
+run B's docs from cache. A `POST /tasks` may lower the total for one task,
+never raise it above `BUDGET_TOTAL_SATS`.
+
+**Money-safety rules in the buy node.** Only doc_ids returned by the free
+search (and matching `^[A-Za-z0-9][A-Za-z0-9._-]*$`) are bought: Aperture
+charges before the seller can 404. A non-200 after payment keeps its
+payment event (with the status) plus `purchase_failed`. After any exception,
+new SDK receipts are recorded as payments, since money can move before an
+error.
+
+**`l402sdk-langchain` is not used.** `L402FetchTool` would hide each payment
+inside a tool call; the screen needs a decision, payment and budget event
+per step, which `PaymentClient` gives directly. So only `l402sdk` is
+installed.
+
+**Hashed lock.** `buyer-agent/lock.sh` runs `uv pip compile
+--generate-hashes` for linux/CPython 3.12, with packages at least two
+weeks old (cutoff 2026-11-18) except `l402sdk`, pinned to the vetted 0.2.1.
+`./lock.sh --check` confirms the lock carries exactly the 39 hashes of
+`requirements-l402.txt`. The image installs with `--require-hashes
+--no-deps` and runs `pip check`.
+
+**Model.** `anthropic` 2.10.0, `claude-opus-5-5`. Plan and decide use
+structured outputs at low effort; the answer uses medium effort. Server-side
+refusal fallbacks are on (`fallbacks="default"`). If the model fails, the
+agent falls back: it searches the question itself, buys the search hits (the
+wallet still caps spend), and reports without an answer. The list of
+purchases and sats spent in each report is written by code, never by the
+model.
+
+**Events and SSE.** The schema is in `buyer-agent/agent/events.py`. Each
+task's log is replayable: `GET /tasks/{id}/events` replays from the start
+(or after `Last-Event-ID`) and ends on `task_finished`. Payment events
+carry doc_id, amount_sats, fee_sats, the full payment_hash, paid/cached and
+the HTTP status, which phase 4 matches against lnd-seller by hash. The agent
+listens on `127.0.0.1:8090`.
