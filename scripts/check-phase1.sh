@@ -10,8 +10,10 @@
 #      lnd-seller. Matched by hash only, never by counts or totals.
 #   4. More than 10 challenges in a row return 402, never 429.
 #
-# Safe to rerun: each run uses fresh doc ids and clears lnget's cached
-# token first, so it always makes a new payment.
+# Safe to rerun: it clears lnget's cached token first, so it always makes a
+# new payment. Since phase 2, section 2 buys a real doc_id taken from the free
+# search (unknown ids are 404); the 402 checks still use made-up ids, which
+# Aperture challenges before the seller sees them.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -59,7 +61,8 @@ check "invoice amount is $PRICE sats (lnbcrt250n...)" grep -q 'invoice="lnbcrt25
 
 section "2. Pay with lnget (lnd-buyer)"
 lnget tokens remove "$LNGET_DOMAIN" >/dev/null 2>&1 || true   # force a fresh payment
-doc="check1-lnget-$RUN_ID"
+doc=$(curl -s "$HOST_URL/v1/search?q=lightning+invoice" | py 'd["results"][0]["doc_id"] if d["results"] else "none"' 2>/dev/null)
+echo "        buying doc_id from free search: $doc"
 lnget --max-cost 100 --json --print-body -o doc.json "$NET_URL/v1/docs/$doc" \
   > "$TMP/lnget.json" 2> "$TMP/lnget.err"
 rc=$?

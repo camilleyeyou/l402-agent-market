@@ -201,8 +201,8 @@ https://github.com/lightninglabs/aperture/blob/6f2a6f039c0f9a60d5f61d963870e8d4c
 
 ## 5. Lightning docs as the knowledge base
 
-**Decided (2026-12-02):** the knowledge base is the author's own notes in
-`seller-api/data/`. No Lightning docs.
+**Decided (2026-12-02):** the knowledge base is original notes written for
+this demo, in `seller-api/data/`. No Lightning docs.
 
 **Answer: not cleared. Use your own documents.** The docs site source
 (github.com/lightninglabs/docs.lightning.engineering) has no LICENSE file
@@ -229,14 +229,14 @@ MIT OR Apache-2.0 (LICENSE files in each repo).
 **Decided (2026-12-02)**
 - One payment = one doc: `GET /v1/docs/{doc_id}` returns the full note. The seller does search only, with no LLM; the agent writes the answer.
 - Pay-per-doc is enforced by the client in phases 1–4. The pricer is phase 5 stretch 1, ahead of the MCP server, capped at half a day.
-- The knowledge base is the author's own notes, at least 12 of them.
+- The knowledge base is original notes written for this demo, at least 12 of them.
 - Buyer payments go through our `PaymentClient` (real + fake).
 - Check scripts match payments to lnd-seller invoices by payment hash, not by counts or totals.
 - `l402sdk` and `l402sdk-langchain` 0.2.1 trace to a lightninglabs/L402sdk CI publish run, and are hash-pinned in `buyer-agent/` (see question 2).
 
 **Still open**
 - ~~Behaviour on the pinned image (`v0.6.3`) versus `main`~~: verified in phase 1, as predicted (see "Phase 1" below).
-- Whether a doc A token opens doc B. Phase 2 measures it.
+- ~~Whether a doc A token opens doc B~~: measured in phase 2, it does (200, no new payment). See "Phase 2" below.
 
 **Changes applied** (2026-12-02, in docs/architecture.md, CLAUDE.md and prompts/)
 1. The paid endpoint is `GET /v1/docs/{doc_id}`, one URL per doc, matched by `^/v1/docs/.*$`.
@@ -244,7 +244,7 @@ MIT OR Apache-2.0 (LICENSE files in each repo).
 3. Python package names: `l402sdk` (and `l402sdk-langchain` if used), hash-pinned.
 4. The real `PaymentClient` wraps the sync SDK in `asyncio.to_thread` and turns `ValueError("BudgetExceeded…")` into a typed refusal.
 5. Step 3 of the flow: the 402 carries two challenge headers (LSAT and L402).
-6. `seller-api/data/` holds your own notes, not the Lightning docs.
+6. `seller-api/data/` holds original notes written for this demo, not the Lightning docs.
 7. Phase 5 stretch 1: one extra service, a `GetPrice`-only pricer, for server-side enforcement.
 8. Phase 1, 2, 3 and 4 checks match by payment hash.
 
@@ -315,3 +315,53 @@ clears that token first, so every run pays again, then asserts the hash is
 is `/tmp`). `--json --print-body` embeds the response body in the JSON. The
 v1.1.0 events DB logs a migration error on reruns ("duplicate column name:
 scheme"), so `events.enabled: false`.
+
+---
+
+## Phase 2: Knowledge API (verified 2026-12-02)
+
+**Notes.** 14 original notes written for this demo in `seller-api/data/`, one
+file per note (`# Title`, `Source:` line, body). The doc_id is the file
+name without `.md`. Highest pairwise tf-idf cosine is 0.19
+(multi-hop ~ preimage), median 0.03, so no two notes are near-duplicates.
+
+**Search index: pure-Python BM25, built at image build time.** No new
+runtime packages, which keeps the `--no-deps` pinned install. Each paragraph
+is a chunk. A doc's score is its best chunk + 0.5 × BM25 over the whole note
++ a title-term boost, and results are one per doc (top 5).
+`python -m app.ingest` writes `/srv/index.json` in the Dockerfile.
+
+**Previews are keywords, not sentences:** "Covers: close, force, state, final,
+side (109 words)". A note is ~110 words, so even a first sentence would give
+away a real share for free. A test asserts that no five consecutive body
+words appear in any preview.
+
+**Ten questions, ten docs.** `seller-api/tests/sample_questions.json` has one
+question per note. pytest asserts that all 14 rank their own note first;
+the check buys the first ten. The thinnest margin is "How does a payment
+channel work…" (`payment-channels` 5.20 vs `multi-hop-payments` 4.47). It
+is lexical, not a duplicate note; the agent picks from five results anyway.
+
+**A doc A token opens doc B: yes (measured).** After paying for doc A with
+lnget, lnget's request to doc B got **HTTP 200** with `l402_paid: false`
+and the same token hash. A token-less curl to doc B got 402. This matches
+§3: a static-price token is bound to the service, not the path. One payment
+= one doc stays client-enforced until the phase 5 pricer.
+
+**Method change: lnget, not curl, for the reuse check.** lnget v1.1.0's
+`tokens show` (text or `--json`) prints only domain, payment_hash,
+amount_sat, fee_sat, created and pending, with no macaroon or preimage
+([cli/tokens.go](https://github.com/lightninglabs/lnget/blob/v1.1.0/cli/tokens.go)).
+Parsing its binary `l402.token` or paying with lncli would mean building a
+token by hand. lnget sends its cached per-domain credential before paying
+again, and pays only if that gets a 402
+([client/transport.go](https://github.com/lightninglabs/lnget/blob/v1.1.0/client/transport.go)),
+so lnget on doc B right after doc A sends exactly the doc A token.
+
+**lnget token key** is `aperture:8081`: the domain key keeps the port
+(`lnget tokens list`).
+
+**Check-script gotcha.** `docker compose run`/`exec` inside a `while read`
+loop eat the loop's stdin (only the first doc got bought); the helpers
+redirect `</dev/null`. `check-phase1.sh` now buys a real doc_id from the
+free search, since unknown ids return 404.

@@ -1,12 +1,13 @@
 # l402-agent-market — regtest only. No real funds, ever.
 #
-# Phase 1: bitcoind, two lnd nodes, a stub seller API, and Aperture in front
-# of it. lnget is a tool container (profile "tools"), run on demand.
+# bitcoind, two lnd nodes, the Knowledge API (seller-api), and Aperture in
+# front of it. lnget is a tool container (profile "tools"), run on demand.
 #
 #   infra/scripts/init-network.sh   # bring up, fund, open channel, start aperture
 #                                   # (also the way to restart: it reconnects
 #                                   # the peers and re-copies Aperture's creds)
 #   scripts/check-phase1.sh         # prove the paywall works
+#   scripts/check-phase2.sh         # ten questions buy ten docs; token reuse
 #
 # Every image is pinned by digest. Digests checked on Docker Hub, 2026-12-02.
 
@@ -68,8 +69,10 @@ services:
       retries: 30
 
   seller-api:
-    build: ./seller-api
-    image: l402-agent-market/seller-api:phase1
+    image: l402-agent-market/seller-api:phase2
+    build:
+      context: ./seller-api
+      target: runtime
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]

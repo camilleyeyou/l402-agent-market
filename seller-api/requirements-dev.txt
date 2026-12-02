@@ -1,0 +1,9 @@
+# Test-only, installed with --no-deps on top of requirements.txt (which
+# already pins anyio, idna, sniffio, h11). Every transitive package is here.
+pytest==8.3.4
+iniconfig==2.0.0
+packaging==24.2
+pluggy==1.5.0
+httpx==0.28.1
+httpcore==1.0.7
+certifi==2024.12.14

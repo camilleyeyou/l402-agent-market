@@ -6,7 +6,8 @@ Runs only on regtest. No real funds, ever.
 
 ## Parts
 - infra/: docker-compose with bitcoind, lnd-seller, lnd-buyer, aperture
-- seller-api/: FastAPI, search only, no LLM. GET /v1/search is free;
+- seller-api/: FastAPI, search only, no LLM, over original notes written
+  for this demo (seller-api/data/, no Lightning docs). GET /v1/search is free;
   GET /v1/docs/{doc_id} is paid (25 sats) and returns the full note
   (title, body, source). One payment = one doc.
 - buyer-agent/: LangGraph agent that buys docs with the Lightning Labs L402

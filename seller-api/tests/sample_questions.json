@@ -1,0 +1,16 @@
+[
+  {"q": "What is the difference between a cooperative close and a force close?", "doc_id": "closing-a-channel"},
+  {"q": "Why can a new node send but not receive, and what is inbound liquidity?", "doc_id": "inbound-outbound-liquidity"},
+  {"q": "What does the lnbcrt prefix in an invoice string tell you?", "doc_id": "invoices"},
+  {"q": "How do caveats attenuate what a macaroon is allowed to do?", "doc_id": "macaroons"},
+  {"q": "How does a payment hop through intermediate nodes using HTLCs?", "doc_id": "multi-hop-payments"},
+  {"q": "How are routing fees calculated from a base fee and a fee rate?", "doc_id": "routing-fees"},
+  {"q": "Why does a fresh regtest setup mine 101 blocks before anything works?", "doc_id": "regtest"},
+  {"q": "Where should an agent budget limit live so the model cannot raise it?", "doc_id": "agent-spending-limits"},
+  {"q": "What does HTTP status 402 Payment Required mean in the L402 protocol?", "doc_id": "http-402-and-l402"},
+  {"q": "How does the preimage act as a receipt that proves payment?", "doc_id": "preimage-proof-of-payment"},
+  {"q": "How does a payment channel work and why are its payments so fast?", "doc_id": "payment-channels"},
+  {"q": "Why do card networks make one-cent micropayments lose money?", "doc_id": "why-micropayments"},
+  {"q": "Why put a paywall proxy in front of an existing API?", "doc_id": "paywall-proxy-pattern"},
+  {"q": "Which ports do the lnd gRPC and REST interfaces use?", "doc_id": "lnd-node-interfaces"}
+]

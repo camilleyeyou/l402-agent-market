@@ -2,8 +2,8 @@
 
 Three parts run on a private test network (regtest): a seller, a buyer and a screen.
 
-- **Seller.** A small Knowledge API over a document set (the author's own
-  short notes in `seller-api/data/`). It does search only, with no LLM:
+- **Seller.** A small Knowledge API over a document set (original
+  notes written for this demo, in `seller-api/data/`). It does search only, with no LLM:
   free search returns titles and previews, and a paid endpoint returns one
   full note. It knows nothing about payments. Aperture, Lightning Labs'
   paywall proxy, sits in front of it and acts as the cashier.
@@ -48,7 +48,7 @@ paid for, so every new `/v1/docs/{doc_id}` URL gets a fresh 402 and a fresh
 25-sat payment. Fetching a doc already bought reuses the cached token for
 free. Aperture's static price binds a token to the service, not the path,
 so in phases 1–4 this is enforced by the client, not the server. Phase 2
-measures whether a token for doc A opens doc B. The phase 5 stretch
+measured it: a token paid for doc A opens doc B (HTTP 200, no new payment). The phase 5 stretch
 `pricer/` (Aperture `dynamicprice`) binds each token to its exact doc path
 on the server side. Either way, one payment buys one doc. Details and
 sources are in `docs/decisions.md`.
@@ -107,7 +107,7 @@ l402-agent-market/
     scripts/init-network.sh   # mine blocks, fund buyer, open channel
   seller-api/              # FastAPI: /v1/search (free), /v1/docs/{doc_id} (paid)
     app/
-    data/                  # the author's own short notes, at least 12
+    data/                  # original notes written for this demo, at least 12
     tests/
   buyer-agent/             # LangGraph agent + event stream
     requirements-l402.txt            # l402sdk==0.2.1, hash-pinned
