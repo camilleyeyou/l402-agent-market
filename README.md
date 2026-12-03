@@ -1,5 +1,7 @@
 # l402-agent-market
 
+[![tests](https://github.com/camilleyeyou/l402-agent-market/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/camilleyeyou/l402-agent-market/actions/workflows/tests.yml)
+
 An AI agent with its own Lightning wallet buys research notes, one at a
 time, from a paywalled API, then writes the answer itself from what it
 bought. Every purchase is a real Lightning payment, made with Lightning Labs'
@@ -48,10 +50,20 @@ Video: _(link to come)_
 
 More detail: [docs/architecture.md](docs/architecture.md).
 
-## Quick start
+## Requirements
 
-You need Docker (with Compose v2), `make`, `curl` and `python3`. No Node and
-no API key: without an Anthropic key the agent runs in **scripted mode**.
+On the host:
+
+- **Docker** with Compose v2 (`docker compose`)
+- **make**
+- **curl**
+- **python3** (3.8 or newer; the setup and demo scripts use it, with no packages)
+
+That is all: no Node, and no Anthropic API key. Without a key the agent runs
+in **scripted mode** (real payments, fixed decisions). Ports 8080, 8081 and
+8090 on 127.0.0.1 must be free.
+
+## Quick start
 
 ```sh
 make setup   # .env from .env.example; pull and build the images
