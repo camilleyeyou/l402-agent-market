@@ -5,12 +5,29 @@ Build phase 5: make it easy for a stranger to run.
 
 1. Makefile: setup, up, demo, down, test. `make demo` runs one task end
    to end and prints the report.
-2. README: one-paragraph pitch, diagram, quick start, how a paid request
+2. Scripted agent mode (required): AGENT_MODE=scripted, so `make demo`
+   runs with no Anthropic key.
+   - A ScriptedBrain implementing the existing Brain interface (plan,
+     decide, write_answer) with fixed decisions and no model calls:
+     search the question as-is, buy the top two search hits, skip the
+     rest with a one-line reason, and write the answer from the bought
+     notes (cited by [doc_id], labelled as scripted, no outside text).
+   - Payments stay real: RealPaymentClient, same events, same budget
+     rules. decide must not pre-empt the wallet, so a 30-sat run still
+     shows the BudgetExceeded refusal.
+   - Mode selection: an explicit AGENT_MODE (scripted | llm) wins;
+     unset means llm when ANTHROPIC_API_KEY is set, else scripted.
+     AGENT_MODE=llm without a key fails at startup with a clear message.
+     task_started and /health report the mode.
+   - Document AGENT_MODE in .env.example and the README quick start.
+   - Unit tests for ScriptedBrain and mode selection; check-phase3.sh
+     passes in both modes (scripted needs no key).
+3. README: one-paragraph pitch, diagram, quick start, how a paid request
    works (use docs/sample-402.txt), design decisions, limits, next steps.
-3. GitHub Actions workflow running the unit tests from phases 2 and 3
+4. GitHub Actions workflow running the unit tests from phases 2 and 3
    (seller endpoint tests and agent tests with FakePaymentClient; no
    Lightning node needed).
-4. Run through the README on a clean clone and fix every step that fails.
+5. Run through the README on a clean clone and fix every step that fails.
 
 Only if everything above passes, stretch items in this order:
 
@@ -31,7 +48,7 @@ budget. Document how to add it to Claude Code.
 ```
 
 **Done when:** a friend, or a fresh machine, gets the demo running from the
-README alone.
+README alone, with no Anthropic key (scripted mode, real payments).
 
 ## README outline
 
@@ -51,4 +68,4 @@ README alone.
 
 Cut in this order: MCP server, pricer (keep the static price and say so
 under Limits), extra price tiers, visual polish.
-Never cut the budget refusal or the README.
+Never cut the budget refusal, the scripted mode or the README.
