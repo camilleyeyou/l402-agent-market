@@ -592,3 +592,18 @@ Chrome. Host tools used besides Docker: make, curl, python3.
 and buyer-agent (the same commands as `make test`), with
 `actions/checkout` pinned to v7.0.1's commit `3d3c42e5` (from the GitHub API).
 Not yet run on GitHub: nothing was pushed in this session.
+
+**Real `git clone` (2026-12-03).** A clone of `main` (`ddd2137`) from
+GitHub, run the same way as the copy run (project `l402clean`, no key,
+no Node): `make setup`, `make up`, `make demo` and `make demo BUDGET=30`
+gave the same result as the copy run (2 bought and 3 skipped; then 1 bought
+and 1 refused by the wallet), so nothing needed fixing.
+
+**CI e2e job.** A second job in `tests.yml`, `e2e` on `ubuntu-latest`
+(capped at 60 min, `AGENT_MODE: scripted`), does on a fresh runner what the
+README says: `make setup`, `make up`, `make demo`, `make demo BUDGET=30`,
+then check-phase1 to 4 (phase 4 against the containerised page,
+`WEB_URL`). On failure it prints `docker compose ps` and the logs. It took
+about 7 minutes and passed on three consecutive attempts, so it runs on
+every push rather than manual-only. The unit job stays on the pinned
+`ubuntu-24.04`; e2e uses `ubuntu-latest` as asked.
