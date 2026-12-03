@@ -141,6 +141,19 @@ describe("reduce", () => {
     expect(rowState(ended.docs.macaroons, ended)).toMatchObject({ key: "not-reached", label: "Not reached" });
   });
 
+  it("leaves nothing in progress once the task is lost (live = false)", () => {
+    const events = scenario(200);
+    events.push(ev("decision", { doc_id: "preimage", title: "The preimage", action: "buy", reason: "Proof part.", price_sats: 25, budget_left_sats: 175 }));
+    const v = reduceAll(events);
+    expect(v.status).toBe("running"); // no task_finished ever arrives
+    expect(rowState(v.docs.preimage, v).key).toBe("buying");
+    expect(rowState(v.docs.macaroons, v).key).toBe("waiting");
+    // The stream gave up: no row may still say Buying… or Waiting.
+    expect(rowState(v.docs.preimage, v, false)).toMatchObject({ key: "not-reached", label: "Unknown" });
+    expect(rowState(v.docs.macaroons, v, false)).toMatchObject({ key: "not-reached", reason: expect.stringMatching(/lost/) });
+    expect(rowState(v.docs["http-402"], v, false)).toMatchObject({ key: "bought" });
+  });
+
   it("shortens hashes for display but keeps the full hash", () => {
     expect(shortHash(H1)).toBe("aaaaaaaa…aaaaaa");
     expect(shortHash(null)).toBe("—");

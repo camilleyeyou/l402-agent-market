@@ -14,6 +14,9 @@ export default function App() {
   const [taskId, setTaskId] = useState<string | null>(taskFromHash);
   const [picked, setPicked] = useState<string | null>(null);
   const { view, conn } = useTaskStream(taskId);
+  // A lost task never sends task_finished, so view.status stays "running".
+  // Nothing more will arrive: stop showing work in progress.
+  const live = view.status === "running" && conn.state !== "lost";
 
   useEffect(() => {
     const onHash = () => setTaskId(taskFromHash());
@@ -33,16 +36,16 @@ export default function App() {
         <main className="grid">
           <section className="panel steps">
             <h2>Agent · steps</h2>
-            <Steps feed={view.feed} node={view.node} running={view.status === "running"} />
+            <Steps feed={view.feed} node={view.node} running={live} />
           </section>
           <section className="panel results">
             <h2>Agent · search results, buy or skip</h2>
-            <Results view={view} />
+            <Results view={view} live={live} />
           </section>
           <section className="side">
             <BudgetMeter view={view} />
             <Ledger rows={view.ledger} />
-            <Answer view={view} />
+            <Answer view={view} live={live} />
           </section>
         </main>
       ) : (
@@ -72,7 +75,7 @@ function Header(props: { view: View; conn: Conn; picked: string | null; onStart:
     if (taskTotal !== undefined) setBudget(taskTotal);
   }, [taskTotal]);
 
-  const running = view.status === "running" && conn.state !== "lost";
+  const running = view.status === "running" && conn.state !== "lost"; // same as App's `live`
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (question.trim().length < 3 || busy) return;
@@ -214,7 +217,7 @@ const ICON: Record<string, string> = {
   waiting: "…", "not-reached": "–", "not-reviewed": "–",
 };
 
-function Results({ view }: { view: View }) {
+function Results({ view, live }: { view: View; live: boolean }) {
   const docs = view.docOrder.map((id) => view.docs[id]).filter(Boolean);
   // While the task runs, keep the row just decided in view, as the steps
   // column does with its latest step.
@@ -223,18 +226,18 @@ function Results({ view }: { view: View }) {
     null,
   );
   const rowRefs = useRef(new Map<string, HTMLLIElement>());
-  const running = view.status === "running";
+  const running = live;
   useEffect(() => {
     if (running && latest) rowRefs.current.get(latest)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [latest, running, view.lastSeq]);
   if (docs.length === 0) {
     return (
       <p className="placeholder">
-        {view.status === "running" ? "Searching… each result appears here with the agent's decision and reason." : "No search results."}
+        {live ? "Searching… each result appears here with the agent's decision and reason." : "No search results."}
       </p>
     );
   }
-  const states = docs.map((d) => ({ d, s: rowState(d, view) }));
+  const states = docs.map((d) => ({ d, s: rowState(d, view, live) }));
   const n = (...keys: string[]) => states.filter((x) => keys.includes(x.s.key)).length;
   return (
     <div className="scroll">
@@ -381,7 +384,7 @@ function Ledger({ rows }: { rows: LedgerRow[] }) {
 
 // -- answer -------------------------------------------------------------------
 
-function Answer({ view }: { view: View }) {
+function Answer({ view, live }: { view: View; live: boolean }) {
   const rep = view.report;
   return (
     <section className="panel answer">
@@ -389,7 +392,7 @@ function Answer({ view }: { view: View }) {
       {rep ? (
         <div className="scroll answer-text">{rep.answer}</div>
       ) : (
-        <p className="placeholder">{view.status === "running" ? "The agent writes the answer once it has bought what it needs." : "No answer."}</p>
+        <p className="placeholder">{live ? "The agent writes the answer once it has bought what it needs." : "No answer."}</p>
       )}
     </section>
   );

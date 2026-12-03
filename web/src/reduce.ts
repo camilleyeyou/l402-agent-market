@@ -298,9 +298,12 @@ export type RowState = {
   note?: string;
 };
 
-export function rowState(doc: DocRow, view: View): RowState {
+// `live` is false once the task ended or the stream gave up on it ("Task
+// lost"): then nothing more will arrive, so no row may stay in progress.
+export function rowState(doc: DocRow, view: View, live = view.status === "running"): RowState {
   const d = doc.decision;
-  const finished = view.status === "done" || view.status === "error";
+  const finished = !live;
+  const lost = view.status === "running" && !live;
   if (d?.action === "skip") return { key: "skipped", label: "Skipped", reason: d.reason };
   if (d?.action === "buy") {
     switch (doc.outcome) {
@@ -313,6 +316,7 @@ export function rowState(doc: DocRow, view: View): RowState {
       case "failed":
         return { key: "failed", label: "Not delivered", reason: d.reason, note: doc.outcomeDetail };
       default:
+        if (lost) return { key: "not-reached", label: "Unknown", reason: d.reason, note: "The task was lost before this purchase reported back." };
         return finished
           ? { key: "failed", label: "Not delivered", reason: d.reason }
           : { key: "buying", label: "Buying…", reason: d.reason };
@@ -327,6 +331,10 @@ export function rowState(doc: DocRow, view: View): RowState {
   return {
     key: "not-reached",
     label: "Not reached",
-    reason: view.refusal ? "Buying stopped when the wallet refused a payment." : "The agent stopped before reviewing it.",
+    reason: view.refusal
+      ? "Buying stopped when the wallet refused a payment."
+      : lost
+        ? "The task was lost before the agent reviewed it."
+        : "The agent stopped before reviewing it.",
   };
 }

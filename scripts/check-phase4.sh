@@ -6,6 +6,9 @@
 #   0. The page's reducer tests pass and the page type-checks and builds.
 #   1. The built page is served (vite preview) with /api proxied to the
 #      agent: one origin for the page, the task POST and the SSE stream.
+#      Install and build finish first, then the check waits until the page
+#      and the agent (through the page's proxy) both answer a health check.
+#      Only then does any timing start, so a cold start is never timed.
 #   2. One task, run through that origin: the first event arrives within a
 #      second of the POST, and no event reaches the browser side more than
 #      a second after the agent emitted it (so the proxy does not buffer).
@@ -56,12 +59,27 @@ else
 fi
 
 section "1. Page served with /api proxied to the agent"
-code=$(curl -s -o /dev/null -w '%{http_code}' "$AGENT/health")
-check "agent GET /health -> 200 (got $code)" [ "$code" = 200 ]
-if [ "$code" != 200 ]; then echo; echo "Agent not reachable; run infra/scripts/init-network.sh first"; exit 1; fi
+# wait_for SECONDS URL [GREP]: poll until URL answers 2xx (and its body
+# matches GREP, if given). Prints the seconds waited; fails on timeout.
+wait_for() {
+  local limit=$1 url=$2 pat=${3:-} t0=$SECONDS
+  while [ $((SECONDS - t0)) -lt "$limit" ]; do
+    if body=$(curl -sf --max-time 2 "$url" 2>/dev/null) && { [ -z "$pat" ] || grep -q "$pat" <<<"$body"; }; then
+      echo $((SECONDS - t0)); return 0
+    fi
+    sleep 0.25
+  done
+  return 1
+}
+if waited=$(wait_for 60 "$AGENT/health" '"ok"'); then
+  pass "agent GET /health answers (after ${waited}s)"
+else
+  fail "agent GET /health did not answer within 60s"
+  echo; echo "Agent not reachable; run infra/scripts/init-network.sh first"; exit 1
+fi
 (cd web && AGENT_URL="$AGENT" exec node_modules/.bin/vite preview --port "$PORT" --strictPort > "$TMP/preview.txt" 2>&1) &
 PREVIEW_PID=$!
-for _ in $(seq 1 40); do curl -sf -o /dev/null "$WEB/" && break; sleep 0.25; done
+wait_for 30 "$WEB/" 'id="root"' > /dev/null
 # --strictPort makes our preview exit if a stale server holds the port; then
 # the checks below would talk to that server, not this build. Refuse.
 if ! kill -0 "$PREVIEW_PID" 2>/dev/null; then
@@ -69,8 +87,14 @@ if ! kill -0 "$PREVIEW_PID" 2>/dev/null; then
   echo; echo "PHASE 4 FAILED: free port $PORT or set WEB_PORT"; exit 1
 fi
 pass "this check's own vite preview is serving :$PORT"
-check "page served at $WEB" sh -c "curl -sf '$WEB/' | grep -q 'id=\"root\"'"
-check "agent reachable through the page's origin ($WEB/api/health)" sh -c "curl -sf '$WEB/api/health' | grep -q '\"ok\"'"
+# Both health checks must answer before section 2 starts its clock.
+if waited=$(wait_for 30 "$WEB/" 'id="root"'); then pass "page served at $WEB (after ${waited}s)"; else fail "page not served at $WEB within 30s"; fi
+if waited=$(wait_for 30 "$WEB/api/health" '"ok"'); then
+  pass "agent health answers through the page's origin ($WEB/api/health, after ${waited}s)"
+else
+  fail "agent health through $WEB/api/health did not answer within 30s"
+  echo; echo "PHASE 4 FAILED: the page's proxy cannot reach the agent; nothing to time"; exit 1
+fi
 
 section "2. One task through the page's origin, events within a second"
 python3 - "$WEB/api" "$QUESTION" "$BUDGET" "$TMP/events.jsonl" > "$TMP/timing.txt" <<'EOF'
