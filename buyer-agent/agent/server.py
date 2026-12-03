@@ -49,7 +49,7 @@ class Settings:
     lnd_grpc_url: str = "https://lnd-buyer:10009"
     lnd_tls_cert: str = "/agent-creds/ca.pem"
     lnd_macaroon: str = "/agent-creds/pay.macaroon"
-    model: str = "claude-opus-5-5"
+    model: str = "claude-sonnet-5-5"
 
     @classmethod
     def from_env(cls) -> "Settings":

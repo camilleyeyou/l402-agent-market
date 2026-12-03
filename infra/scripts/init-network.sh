@@ -47,7 +47,8 @@ tls_rc=0
 docker compose run --rm -T buyer-tls </dev/null || tls_rc=$?
 case "$tls_rc" in
   0) ;;
-  10) if [ -n "$(docker compose ps -q lnd-buyer)" ]; then
+  10) echo "(exit 10 = new cert written, expected on first run)"
+      if [ -n "$(docker compose ps -q lnd-buyer)" ]; then
         echo "restarting lnd-buyer to load the new cert"
         docker compose restart lnd-buyer
       fi ;;

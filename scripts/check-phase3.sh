@@ -103,6 +103,7 @@ docker compose up -d --build --quiet-pull --wait buyer-agent > "$TMP/up.txt" 2>&
 code=$(curl -s -o /dev/null -w '%{http_code}' "$AGENT/health")
 check "GET /health on the agent -> 200 (got $code)" [ "$code" = 200 ]
 if [ "$code" != 200 ]; then echo; echo "Agent not reachable; run infra/scripts/init-network.sh first"; exit 1; fi
+echo "        model: $(docker compose exec -T buyer-agent printenv AGENT_MODEL </dev/null)"
 in_agent=$(docker compose exec -T buyer-agent sh -c 'id -u; ls /agent-creds' </dev/null | tr '\n' ' ')
 check "agent runs as nobody and sees only ca.pem + pay.macaroon ($in_agent)" [ "$in_agent" = "65534 ca.pem pay.macaroon " ]
 

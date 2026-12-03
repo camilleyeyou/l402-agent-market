@@ -120,7 +120,8 @@ services:
       # From .env (not in git). Empty means every model call fails and the
       # agent falls back; check-phase3.sh refuses to run without it.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      AGENT_MODEL: claude-opus-5-5
+      # From .env; Sonnet tier by default (see .env.example).
+      AGENT_MODEL: ${AGENT_MODEL:-claude-sonnet-5-5}
       SELLER_URL: http://aperture:8081
       DOC_PRICE_SATS: "25"
       BUDGET_PER_REQUEST_SATS: "50"

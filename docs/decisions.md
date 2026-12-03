@@ -445,7 +445,10 @@ weeks old (cutoff 2026-11-18) except `l402sdk`, pinned to the vetted 0.2.1.
 `requirements-l402.txt`. The image installs with `--require-hashes
 --no-deps` and runs `pip check`.
 
-**Model.** `anthropic` 2.10.0, `claude-opus-5-5`. Plan and decide use
+**Model.** `anthropic` 2.10.0. The model is `AGENT_MODEL` (in `.env`), default
+`claude-sonnet-5-5`; on check-phase3 it made the same buy/skip calls as
+`claude-opus-5-5` (two runs each, same reasons, same gap-flagging), though
+that question has no borderline candidates. Plan and decide use
 structured outputs at low effort; the answer uses medium effort. Server-side
 refusal fallbacks are on (`fallbacks="default"`). If the model fails, the
 agent falls back: it searches the question itself, buys the search hits (the
@@ -459,3 +462,8 @@ task's log is replayable: `GET /tasks/{id}/events` replays from the start
 carry doc_id, amount_sats, fee_sats, the full payment_hash, paid/cached and
 the HTTP status, which phase 4 matches against lnd-seller by hash. The agent
 listens on `127.0.0.1:8090`.
+
+**Fresh-volume path verified (2026-12-02).** After `docker compose down -v`,
+init-network.sh wrote the CA-signed cert before lnd-buyer's first start, lnd
+served it (openssl verify against `ca.pem`: OK), and check-phase1, 2 and 3
+all passed with no fix needed.
