@@ -1,0 +1,202 @@
+/* Sized for a 1920x1080 screen recording: large type, high contrast,
+   states in words as well as colour. No component library. */
+
+:root {
+  --bg: #f4f5f7;
+  --panel: #ffffff;
+  --ink: #15171c;
+  --ink-2: #4a505c;
+  --ink-3: #7a808c;
+  --line: #e2e4e9;
+  --accent: #f7931a;
+  --buy: #0f7b45;
+  --buy-bg: #e3f5eb;
+  --skip: #3d4b63;
+  --skip-bg: #e8ecf3;
+  --bad: #b42318;
+  --bad-bg: #fde8e6;
+  --warn: #9a5b00;
+  --warn-bg: #fff3dc;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; }
+button, input { font: inherit; }
+
+.app { height: 100vh; display: flex; flex-direction: column; }
+
+/* -- header ---------------------------------------------------------------- */
+
+.header {
+  display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
+  padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 12px; min-width: 300px; }
+.logo { font-size: 30px; }
+.name { font-weight: 750; font-size: 20px; }
+.sub { color: var(--ink-3); font-size: 13px; }
+.ask { flex: 1; display: flex; gap: 12px; align-items: center; min-width: 600px; }
+.question {
+  flex: 1; padding: 11px 14px; border: 1.5px solid var(--line); border-radius: 10px; font-size: 16px;
+}
+.question:focus, .budget-in input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+.budget-in { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 15px; }
+.budget-in input { width: 84px; padding: 10px; border: 1.5px solid var(--line); border-radius: 10px; text-align: right; }
+.ask button {
+  padding: 11px 20px; border: 0; border-radius: 10px; background: var(--ink); color: #fff; font-weight: 650; cursor: pointer;
+}
+.ask button:disabled { background: #a9adb6; cursor: default; }
+.form-error { flex-basis: 100%; color: var(--bad); font-weight: 600; }
+
+.conn { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; flex-wrap: wrap; }
+.conn .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ink-3); }
+.conn.ok { color: var(--buy); } .conn.ok .dot { background: var(--buy); box-shadow: 0 0 0 4px var(--buy-bg); }
+.conn.warn { color: var(--warn); } .conn.warn .dot { background: var(--warn); }
+.conn.bad { color: var(--bad); } .conn.bad .dot { background: var(--bad); }
+.conn.muted { color: var(--ink-3); }
+.conn-why { flex-basis: 100%; font-weight: 500; font-size: 13px; max-width: 320px; }
+
+/* -- layout ---------------------------------------------------------------- */
+
+.grid {
+  flex: 1; min-height: 0; display: grid; gap: 16px; padding: 16px 24px 20px;
+  grid-template-columns: minmax(340px, 0.85fr) minmax(520px, 1.5fr) minmax(460px, 1.15fr);
+}
+.panel {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+  padding: 14px 18px; display: flex; flex-direction: column; min-height: 0;
+}
+.panel h2 {
+  margin: 0 0 10px; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); font-weight: 700;
+}
+.side { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+.scroll { overflow-y: auto; min-height: 0; flex: 1; }
+.placeholder { color: var(--ink-3); margin: 6px 0; }
+
+/* -- empty state ------------------------------------------------------------ */
+
+.empty { max-width: 860px; margin: 9vh auto 0; padding: 0 24px; }
+.empty h1 { font-size: 34px; margin: 0 0 12px; }
+.empty p { font-size: 19px; color: var(--ink-2); }
+.empty .hint { font-size: 16px; color: var(--ink-3); margin-top: 28px; }
+.examples { display: flex; flex-direction: column; gap: 10px; }
+.examples button {
+  text-align: left; padding: 14px 18px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--panel);
+  cursor: pointer; font-size: 16px;
+}
+.examples button:hover { border-color: var(--accent); }
+
+/* -- steps feed ------------------------------------------------------------- */
+
+.feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.feed-item { display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: start; animation: in 0.25s ease-out; }
+.tag {
+  font-size: 11px; font-weight: 800; letter-spacing: 0.05em; padding: 3px 0; border-radius: 6px; text-align: center;
+  background: #eef0f3; color: var(--ink-2); margin-top: 2px;
+}
+.ftitle { font-weight: 600; font-size: 15px; }
+.freason { color: var(--ink-2); font-size: 14px; margin-top: 1px; }
+.k-buy .tag, .k-paid .tag { background: var(--buy-bg); color: var(--buy); }
+.k-skip .tag { background: var(--skip-bg); color: var(--skip); }
+.k-refused .tag, .k-failed .tag, .k-error .tag { background: var(--bad-bg); color: var(--bad); }
+.k-refused .ftitle { color: var(--bad); }
+.k-report .tag, .k-end .tag { background: #fff1de; color: #a05a00; }
+.now { margin-top: 14px; color: var(--ink-2); font-weight: 600; display: flex; align-items: center; gap: 10px; }
+.spinner {
+  width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+
+/* -- results with buy or skip ---------------------------------------------- */
+
+.tally { display: flex; gap: 16px; flex-wrap: wrap; font-weight: 700; font-size: 15px; margin-bottom: 12px; }
+.t-bought { color: var(--buy); } .t-skipped { color: var(--skip); } .t-refused { color: var(--bad); }
+.t-muted { color: var(--ink-3); font-weight: 600; }
+.rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.row {
+  display: grid; grid-template-columns: 136px 1fr; gap: 16px; padding: 12px 14px; border-radius: 12px;
+  border: 1px solid var(--line); border-left-width: 5px; animation: in 0.25s ease-out;
+}
+.verdict {
+  display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 800; font-size: 14px;
+  letter-spacing: 0.03em; text-transform: uppercase; border-radius: 8px; padding: 8px 6px; align-self: start; text-align: center;
+}
+.vicon { font-size: 15px; }
+.dtitle { font-weight: 700; font-size: 17px; }
+.summary { color: var(--ink-2); font-size: 15px; margin-top: 2px; font-style: italic; }
+.reason { margin-top: 6px; font-size: 15px; display: flex; gap: 8px; align-items: baseline; }
+.why {
+  flex: none; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-3);
+}
+.note { margin-top: 6px; font-size: 14px; font-weight: 600; }
+
+.s-bought, .s-reused { border-left-color: var(--buy); }
+.v-bought, .v-reused { background: var(--buy-bg); color: var(--buy); }
+.s-skipped { border-left-color: var(--skip); }
+.v-skipped { background: var(--skip-bg); color: var(--skip); }
+.s-refused { border-left-color: var(--bad); background: #fffafa; }
+.v-refused { background: var(--bad); color: #fff; }
+.n-refused { color: var(--bad); }
+.s-failed { border-left-color: var(--bad); }
+.v-failed { background: var(--bad-bg); color: var(--bad); }
+.n-failed { color: var(--bad); }
+.s-buying { border-left-color: var(--accent); }
+.v-buying { background: #fff1de; color: #a05a00; }
+.s-waiting { border-left-color: var(--line); }
+.v-waiting { background: #f1f2f4; color: var(--ink-3); }
+.s-not-reached, .s-not-reviewed { border-left-color: var(--line); opacity: 0.62; }
+.v-not-reached, .v-not-reviewed { background: #f1f2f4; color: var(--ink-3); }
+
+/* -- budget ----------------------------------------------------------------- */
+
+.figures { display: flex; align-items: baseline; gap: 10px; }
+.spent { font-size: 44px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.of { color: var(--ink-2); font-size: 17px; }
+.left { margin-left: auto; font-weight: 700; color: var(--ink-2); font-size: 17px; }
+.meter { height: 16px; border-radius: 999px; background: #eceef2; overflow: hidden; margin: 12px 0 8px; }
+.fill { height: 100%; background: linear-gradient(90deg, #f7931a, #f2b45a); border-radius: 999px; transition: width 0.5s ease; }
+.has-refusal .fill { background: var(--bad); }
+.caps { color: var(--ink-3); font-size: 14px; }
+.refusal {
+  margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--bad-bg); color: #5c120c;
+  border: 2px solid var(--bad); font-size: 15px;
+}
+.rhead { font-weight: 800; color: var(--bad); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px; }
+.rraw { margin-top: 6px; font-family: var(--mono); font-size: 12.5px; color: var(--bad); word-break: break-word; }
+
+/* -- ledger ----------------------------------------------------------------- */
+
+.ledger table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.ledger th {
+  text-align: left; font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.05em;
+  padding: 4px 8px 6px 0; border-bottom: 1px solid var(--line);
+}
+.ledger td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.ledger tr { animation: in 0.25s ease-out; }
+.lnote { font-weight: 600; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; padding-right: 14px !important; }
+.fee { color: var(--ink-3); font-weight: 500; font-size: 13px; }
+.pill { font-size: 12.5px; font-weight: 750; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+.p-paid { background: var(--buy-bg); color: var(--buy); }
+.p-token-reused { background: var(--skip-bg); color: var(--skip); }
+.p-paid-not-delivered { background: var(--warn-bg); color: var(--warn); }
+.p-refused { background: var(--bad); color: #fff; }
+.hash { font-family: var(--mono); font-size: 13.5px; }
+.hashbtn {
+  font-family: var(--mono); font-size: 13.5px; border: 0; background: #f1f2f4; padding: 3px 7px; border-radius: 6px; cursor: copy;
+}
+
+/* -- answer ----------------------------------------------------------------- */
+
+.answer { flex: 1; min-height: 140px; }
+.answer-text { white-space: pre-wrap; font-size: 15px; line-height: 1.5; }
+
+@keyframes in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

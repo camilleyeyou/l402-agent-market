@@ -136,7 +136,7 @@ l402-agent-market/
     lock.sh                  # regenerate the lock; --check verifies the l402sdk hashes
     agent/                   # payment.py, llm.py, graph.py, events.py, server.py
     tests/
-  web/                     # React + TypeScript screen
+  web/                     # React + TypeScript screen (npm run dev -> :5173, /api proxied to the agent)
   pricer/                  # stretch 1: GetPrice-only pricesrpc server
   mcp-server/              # stretch 2: paid API as an MCP tool
   prompts/                 # one build prompt per phase

@@ -467,3 +467,52 @@ listens on `127.0.0.1:8090`.
 init-network.sh wrote the CA-signed cert before lnd-buyer's first start, lnd
 served it (openssl verify against `ca.pem`: OK), and check-phase1, 2 and 3
 all passed with no fix needed.
+
+## Phase 4: the screen (verified 2026-12-03)
+
+**One origin, no CORS.** `web/vite.config.ts` proxies `/api/*` to the agent
+(`AGENT_URL`, default `http://127.0.0.1:8090`) for both `vite` and `vite
+preview` (`proxy` is a shared server/preview option in Vite 8.3.8's types).
+The agent stays unchanged and CORS-free. check-phase4 measured the proxy as
+not buffering SSE: first event 0.16 s after the POST, worst event lag 0.07 s.
+
+**No backend change for buy/skip rows.** `decision` events carry no
+summary. The page joins them by `doc_id` to `search`/`candidates`, whose
+`preview` is the note's `Summary:` line. Rows follow the shortlist (the
+order the agent decides in); results outside the shortlist come last. Every
+row ends in a stated outcome: Bought, Skipped, Refused (by the wallet),
+Not delivered, Not reached (buying stopped), or Not reviewed (outside the
+6-note shortlist).
+
+**SSE handling.** The agent names every event (`event: <type>`), so the page
+listens per type; `onmessage` never fires. The page closes the stream on
+`task_finished`, because a reconnect after the last seq would wait forever.
+On error it reconnects itself with `?after=<last seq>` and backoff. A 404
+on `GET /tasks/{id}` shows "Task lost" (tasks live in memory). The reducer
+ignores seq ≤ last seen, so replays are idempotent.
+
+**One ledger rule, shared with the check.** `web/src/reduce.ts` uses only
+erasable TypeScript, so `node web/scripts/ledger.ts events.jsonl` (Node
+≥ 22.12, type stripping) runs the page's own reducer. check-phase4 matches
+each paid row's full hash against lnd-seller (`SETTLED`, value and amount
+paid equal to the row's `amount_sats`). It also fails unless the matched
+count equals the paid-row count, because an earlier draft passed with zero
+rows checked. Refusals are ledger rows with no hash; reused-token rows must
+point at a hash paid earlier in the task.
+
+**Budget input.** At the default 200 sats a refusal cannot happen (6
+candidates × 25 = 150), so the page posts `budget_total_sats` (0–200; the
+server only lowers). 30 sats shows the refusal in words and red in three
+places: the row, the budget panel and the ledger.
+
+**Pins.** Exact versions in `web/package.json` with a committed lockfile
+(`npm ci`): react/react-dom 19.3.1, vite 8.3.8, @vitejs/plugin-react 6.3.0,
+typescript 7.0.2, vitest 5.1.1, @types/react(-dom) 19.3.0, @types/node 24.19.2.
+All were published before 2026-11-19, matching the Python lock's cutoff. Each
+is the current npm `latest`, or for vite, plugin-react, vitest and @types/react
+the newest release before the cutoff. There is no compose service yet; the
+page runs with `npm run dev` (phase 5's Makefile wraps it).
+
+**Chrome quirk.** In current Chrome `scrollIntoView()` returns a Promise.
+An arrow-bodied `useEffect(() => el.scrollIntoView())` therefore returns a
+non-function, and React crashes on unmount. The effect uses a block body.
