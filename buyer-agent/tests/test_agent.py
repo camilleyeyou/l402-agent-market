@@ -62,7 +62,7 @@ def search_transport() -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
-class ScriptedBrain:
+class FakeBrain:
     def __init__(self, queries: list[str], skip: set[str] = frozenset(), fail: bool = False) -> None:
         self.queries = queries
         self.skip = skip
@@ -109,7 +109,7 @@ def types(ev: EventLog) -> list[str]:
 
 
 def test_happy_path_buys_docs_and_reports_from_them():
-    brain = ScriptedBrain(["preimage", "402"], skip={"macaroons", "regtest"})
+    brain = FakeBrain(["preimage", "402"], skip={"macaroons", "regtest"})
     pay = FakePaymentClient(seller_responder, limits=BudgetLimits(50, 200))
     state, ev = run(brain, pay)
 
@@ -149,7 +149,7 @@ def test_happy_path_buys_docs_and_reports_from_them():
 
 
 def test_budget_refusal_is_a_normal_event_and_the_report_still_comes():
-    brain = ScriptedBrain(["preimage", "402"])
+    brain = FakeBrain(["preimage", "402"])
     pay = FakePaymentClient(seller_responder, limits=BudgetLimits(50, 30))
     state, ev = run(brain, pay)
 
@@ -171,7 +171,7 @@ def test_budget_refusal_is_a_normal_event_and_the_report_still_comes():
 
 
 def test_refusal_before_any_purchase_still_reports():
-    brain = ScriptedBrain(["preimage"])
+    brain = FakeBrain(["preimage"])
     pay = FakePaymentClient(seller_responder, limits=BudgetLimits(50, 10))
     _, ev = run(brain, pay)
     assert not ev.of_type("payment") and len(ev.of_type("refusal")) == 1
@@ -181,7 +181,7 @@ def test_refusal_before_any_purchase_still_reports():
 
 def test_paid_endpoint_down_after_payment_is_recorded_and_the_agent_goes_on():
     # Aperture charges first, then the seller behind it is down (502).
-    brain = ScriptedBrain(["preimage", "402"], skip={"macaroons", "regtest"})
+    brain = FakeBrain(["preimage", "402"], skip={"macaroons", "regtest"})
     pay = FakePaymentClient(
         seller_responder, failures={doc_url("preimage-proof-of-payment"): 502}
     )
@@ -202,7 +202,7 @@ def test_paid_endpoint_down_after_payment_is_recorded_and_the_agent_goes_on():
 
 
 def test_paid_endpoint_unreachable_raises_and_the_agent_goes_on():
-    brain = ScriptedBrain(["preimage", "402"], skip={"macaroons", "regtest"})
+    brain = FakeBrain(["preimage", "402"], skip={"macaroons", "regtest"})
     pay = FakePaymentClient(
         seller_responder,
         failures={doc_url("preimage-proof-of-payment"): FakeFailure("connection refused")},
@@ -216,7 +216,7 @@ def test_paid_endpoint_unreachable_raises_and_the_agent_goes_on():
 
 
 def test_model_down_falls_back_without_crashing():
-    brain = ScriptedBrain(["unused"], fail=True)
+    brain = FakeBrain(["unused"], fail=True)
     pay = FakePaymentClient(seller_responder, limits=BudgetLimits(50, 50))
     _, ev = run(brain, pay, max_candidates=3)
     assert ev.of_type("plan")[0]["queries"] == ["How does the preimage prove an L402 payment?"]
@@ -312,7 +312,7 @@ def test_api_runs_a_task_and_streams_its_events():
 
     app = create_app(
         Settings(seller_url=SELLER),
-        ScriptedBrain(["preimage", "402"]),
+        FakeBrain(["preimage", "402"]),
         fake_payments,
         http_factory=lambda: httpx.AsyncClient(transport=search_transport()),
     )
@@ -348,7 +348,7 @@ def test_api_payment_client_failure_still_finishes_the_stream():
     async def broken(limits):
         raise RuntimeError("failed to connect to LND gRPC")
 
-    app = create_app(Settings(seller_url=SELLER), ScriptedBrain(["preimage"]), broken)
+    app = create_app(Settings(seller_url=SELLER), FakeBrain(["preimage"]), broken)
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://a") as c:
@@ -358,3 +358,170 @@ def test_api_payment_client_failure_still_finishes_the_stream():
     ev = asyncio.run(go())
     assert [e["type"] for e in ev] == ["task_started", "error", "task_finished"]
     assert ev[-1]["status"] == "error" and "LND" in ev[1]["error"]
+
+
+# ---------------------------------------------------------------------------
+# Scripted mode (AGENT_MODE=scripted): fixed decisions, no model calls
+# ---------------------------------------------------------------------------
+
+from agent.scripted import LABEL, ModeError, ScriptedBrain, select_mode  # noqa: E402
+
+QUESTION = "How does the preimage prove an L402 payment?"
+
+
+def test_scripted_brain_searches_the_question_as_is():
+    plan = asyncio.run(ScriptedBrain().plan("  " + QUESTION + "  "))
+    assert plan == [QUESTION]
+    assert asyncio.run(ScriptedBrain().plan("x" * 500)) == ["x" * 200]
+
+
+def test_scripted_brain_buys_the_top_two_hits_and_skips_the_rest():
+    b = ScriptedBrain()
+
+    def decide(rank, budget_left=0):
+        c = {"doc_id": "d", "title": "t", "preview": "p", "rank": rank}
+        return asyncio.run(b.decide(QUESTION, c, [], 25, budget_left))
+
+    assert [decide(r).action for r in range(5)] == ["buy", "buy", "skip", "skip", "skip"]
+    # The budget left never changes the call: the wallet is the only authority.
+    assert decide(1, budget_left=0).action == "buy"
+    for r in range(5):
+        reason = decide(r).reason
+        assert reason.startswith("Scripted:") and "\n" not in reason and len(reason) < 120
+    assert decide(None).action == "skip"
+
+
+def test_scripted_answer_quotes_only_the_bought_notes_cited_by_doc_id():
+    docs = [
+        {"doc_id": "a", "title": "Note A", "body": "First fact. Second fact.  Third fact.", "source": "s"},
+        {"doc_id": "b", "title": "Note B", "body": "Only one sentence here", "source": "s"},
+    ]
+    answer = asyncio.run(ScriptedBrain().write_answer(QUESTION, docs))
+    assert answer.startswith(LABEL) and "scripted" in answer.splitlines()[0].lower()
+    assert re.findall(r"\[([A-Za-z0-9._-]+)\]", answer) == ["a", "b"]
+    assert "“First fact. Second fact.” [a]" in answer and "Third" not in answer
+    assert "“Only one sentence here” [b]" in answer
+    # No outside text: everything after the label comes from the notes.
+    body = answer[len(LABEL):]
+    for d in docs:
+        body = body.replace(d["title"], "").replace(f"[{d['doc_id']}]", "")
+    for s in ("First fact. Second fact.", "Only one sentence here"):
+        body = body.replace(s, "")
+    assert set(body) <= set(" \n:“”")
+
+
+def test_scripted_run_buys_top_two_with_real_events():
+    pay = FakePaymentClient(seller_responder, limits=BudgetLimits(50, 200))
+    _, ev = run(ScriptedBrain(), pay)
+    assert ev.of_type("plan")[0]["queries"] == [QUESTION]
+    decisions = [(d["doc_id"], d["action"]) for d in ev.of_type("decision")]
+    assert decisions == [
+        ("preimage-proof-of-payment", "buy"),
+        ("http-402-and-l402", "buy"),
+        ("regtest", "skip"),
+    ]
+    assert [p["doc_id"] for p in ev.of_type("payment")] == ["preimage-proof-of-payment", "http-402-and-l402"]
+    assert [b["spent_sats"] for b in ev.of_type("budget")] == [25, 50]
+    report = ev.of_type("report")[0]
+    assert set(re.findall(r"\[([A-Za-z0-9._-]+)\]", report["answer"])) == {
+        "preimage-proof-of-payment",
+        "http-402-and-l402",
+    }
+    assert "skipped: [regtest] Scripted:" in report["text"]
+    assert not ev.of_type("error")
+
+
+def test_scripted_run_at_30_sats_still_shows_the_wallet_refusal():
+    pay = FakePaymentClient(seller_responder, limits=BudgetLimits(50, 30))
+    _, ev = run(ScriptedBrain(), pay)
+    assert [p["doc_id"] for p in ev.of_type("payment")] == ["preimage-proof-of-payment"]
+    refusal = ev.of_type("refusal")
+    assert len(refusal) == 1 and refusal[0]["doc_id"] == "http-402-and-l402"
+    assert refusal[0]["reason"].startswith("BudgetExceeded")
+    # The script decided to buy it with 5 sats left; the wallet said no.
+    assert any(
+        d["doc_id"] == "http-402-and-l402" and d["action"] == "buy" and d["budget_left_sats"] == 5
+        for d in ev.of_type("decision")
+    )
+    assert ev.of_type("report")[0]["refused"] is True
+
+
+@pytest.mark.parametrize(
+    "env, mode",
+    [
+        ({}, "scripted"),
+        ({"ANTHROPIC_API_KEY": ""}, "scripted"),
+        ({"ANTHROPIC_API_KEY": "   "}, "scripted"),
+        ({"ANTHROPIC_API_KEY": "sk-test"}, "llm"),
+        ({"AGENT_MODE": "", "ANTHROPIC_API_KEY": "sk-test"}, "llm"),
+        ({"AGENT_MODE": "scripted", "ANTHROPIC_API_KEY": "sk-test"}, "scripted"),
+        ({"AGENT_MODE": "Scripted"}, "scripted"),
+        ({"AGENT_MODE": "llm", "ANTHROPIC_API_KEY": "sk-test"}, "llm"),
+    ],
+)
+def test_select_mode(env, mode):
+    assert select_mode(env) == mode
+
+
+def test_select_mode_rejects_llm_without_a_key_and_unknown_modes():
+    with pytest.raises(ModeError, match="AGENT_MODE=llm needs ANTHROPIC_API_KEY"):
+        select_mode({"AGENT_MODE": "llm"})
+    with pytest.raises(ModeError, match="AGENT_MODE=llm needs ANTHROPIC_API_KEY"):
+        select_mode({"AGENT_MODE": "llm", "ANTHROPIC_API_KEY": ""})
+    with pytest.raises(ModeError, match="not valid"):
+        select_mode({"AGENT_MODE": "claude"})
+
+
+def test_settings_from_env_carries_the_mode():
+    assert Settings.from_env({}).mode == "scripted"
+    assert Settings.from_env({"ANTHROPIC_API_KEY": "k", "AGENT_MODEL": ""}).model == "claude-sonnet-5-5"
+    assert Settings.from_env({"ANTHROPIC_API_KEY": "k"}).mode == "llm"
+
+
+def test_startup_fails_clearly_for_llm_without_a_key(monkeypatch):
+    from agent.server import create_app_from_env
+
+    monkeypatch.setenv("AGENT_MODE", "llm")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(SystemExit, match="AGENT_MODE=llm needs ANTHROPIC_API_KEY"):
+        create_app_from_env()
+
+
+def test_scripted_startup_needs_no_key_and_builds_no_model_client(monkeypatch):
+    import sys
+
+    from agent.server import create_app_from_env
+
+    monkeypatch.delenv("AGENT_MODE", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setitem(sys.modules, "anthropic", None)  # importing it would fail
+    app = create_app_from_env()
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://a") as c:
+            return (await c.get("/health")).json()
+
+    assert asyncio.run(go()) == {"status": "ok", "tasks": 0, "mode": "scripted", "model": None}
+
+
+def test_health_and_task_started_report_the_mode():
+    async def fake_payments(limits):
+        return FakePaymentClient(seller_responder, limits=limits)
+
+    app = create_app(
+        Settings(seller_url=SELLER, mode="scripted"),
+        ScriptedBrain(),
+        fake_payments,
+        http_factory=lambda: httpx.AsyncClient(transport=search_transport()),
+    )
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://a") as c:
+            health = (await c.get("/health")).json()
+            t = (await c.post("/tasks", json={"question": QUESTION})).json()["task_id"]
+            return health, parse_sse((await c.get(f"/tasks/{t}/events")).text)
+
+    health, ev = asyncio.run(go())
+    assert health["mode"] == "scripted" and health["model"] is None
+    assert ev[0]["type"] == "task_started" and ev[0]["mode"] == "scripted" and ev[0]["model"] is None
+    assert ev[-1]["status"] == "done" and ev[-1]["spent_sats"] == 50

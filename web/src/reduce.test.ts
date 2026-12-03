@@ -154,6 +154,17 @@ describe("reduce", () => {
     expect(rowState(v.docs["http-402"], v, false)).toMatchObject({ key: "bought" });
   });
 
+  it("says in the start row whether the agent runs scripted or on a model", () => {
+    const start = (data: Record<string, unknown>) => {
+      seq = 0;
+      const budget = { per_request_max_sats: 50, total_max_sats: 200 };
+      return reduce(emptyView(), ev("task_started", { question: "q?", budget, ...data })).feed[0].reason;
+    };
+    expect(start({ mode: "scripted", model: null })).toContain("Scripted mode: fixed rules, no model.");
+    expect(start({ mode: "llm", model: "claude-sonnet-5-5" })).toContain("Model: claude-sonnet-5-5.");
+    expect(start({})).toBe("Budget 200 sats, at most 50 per payment.");
+  });
+
   it("shortens hashes for display but keeps the full hash", () => {
     expect(shortHash(H1)).toBe("aaaaaaaa…aaaaaa");
     expect(shortHash(null)).toBe("—");

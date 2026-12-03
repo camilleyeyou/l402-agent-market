@@ -107,7 +107,8 @@ def build_graph(deps: AgentDeps):
                     for x in r.json()["results"]
                 ]
                 await ev.emit("search", query=q, results=results)
-                per_query.append([dict(x, query=q) for x in results])
+                # rank: the hit's place in this query's results (0 = top hit).
+                per_query.append([dict(x, query=q, rank=i) for i, x in enumerate(results)])
             except (httpx.HTTPError, ValueError, KeyError) as e:
                 await ev.emit("search", query=q, results=[], error=f"{type(e).__name__}: {e}")
         candidates: list[dict[str, Any]] = []

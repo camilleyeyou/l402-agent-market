@@ -5,7 +5,8 @@ endpoint replays the log from any seq and then follows it until the
 terminal event, "task_finished".
 
 Event types (data fields beyond seq/ts/task_id/type):
-  task_started      question, budget {per_request_max_sats, total_max_sats}
+  task_started      question, mode (scripted|llm), model (null in scripted),
+                    budget {per_request_max_sats, total_max_sats}
   step              node, phase ("start"|"end")
   plan              queries
   search            query, results [{doc_id, title, preview, score}] | error

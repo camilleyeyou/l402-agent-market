@@ -526,3 +526,69 @@ Makefile wraps it.
 **Chrome quirk.** In current Chrome `scrollIntoView()` returns a Promise.
 An arrow-bodied `useEffect(() => el.scrollIntoView())` therefore returns a
 non-function, and React crashes on unmount. The effect uses a block body.
+
+## Phase 5: polish and ship (verified 2026-12-03)
+
+**Scripted mode.** `ScriptedBrain` (`buyer-agent/agent/scripted.py`)
+implements plan/decide/write_answer with no model: it searches the question
+as-is, buys the top two hits and skips the rest, and quotes the first two
+sentences of each bought note, cited by `[doc_id]`, under a one-line
+"Scripted answer" label. The label has no square brackets, because
+check-phase3 reads every `[token]` in the answer as a citation. One brain
+instance serves all tasks, so it keeps no state: the search node now tags
+each candidate with `rank` (its place in its query's results), and `decide`
+buys `rank < 2`. Like ClaudeBrain, it never looks at the budget, so at
+30 sats it decides to buy hit #2 and the wallet refuses it.
+
+**Mode selection.** `select_mode(env)`: an explicit `AGENT_MODE` wins.
+Empty counts as unset, because compose passes `${AGENT_MODE:-}` as `""`.
+Unset means llm if `ANTHROPIC_API_KEY` is non-blank, else scripted. Unknown
+values, or llm without a key, raise `SystemExit` with the reason at
+startup. Verified in a container: `buyer-agent: AGENT_MODE=llm needs
+ANTHROPIC_API_KEY…`, exit 1. Scripted mode never imports `anthropic` (a
+unit test blocks the import). `/health` and `task_started` carry `mode`
+and `model` (`null` in scripted). check-phase3 passes the mode to compose
+(shell env beats `.env`) and asserts that `/health` reports it, so a
+"scripted" run cannot silently test llm. It passed in both modes.
+
+**Gotcha: `compose up web` re-applies its dependency.** `depends_on:
+buyer-agent` makes `docker compose up web` recreate the agent from the
+current env. With `AGENT_MODE` unset in the shell and a key in `.env`, that
+quietly switched a scripted agent to llm in the middle of a check.
+check-phase4 starts `web` with `--no-deps`.
+
+**Web service.** `web/Dockerfile`, multi-stage: `node:24.13.0-bookworm-slim@sha256:4660b1ca…`
+(`npm ci`, `npm run build`; a `test` stage runs vitest), then
+`nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4…` (non-root,
+:8080). Index digests were checked with `docker buildx imagetools inspect`.
+**Node 24.13.0, not a newer 24.x:** with node 24.22.2 (npm 11.19.1), `npm ci`
+rejected the lockfile ("Missing: @emnapi/core@2.0.0-beta.2"). The lock was
+written by the host's Node 24.13.0 / npm 11.6.2, which reads it as in sync.
+Pinning the image to that Node keeps every transitive pin; regenerating the
+lock would have moved them. nginx strips `/api` (`rewrite … break`) and
+proxies with `proxy_buffering off` and `proxy_read_timeout 1h`. It is
+configured to re-resolve `buyer-agent` through Docker's DNS (`resolver
+127.0.0.11 valid=10s`, variable upstream), since a recreated agent can get a
+new IP. Not proven: in the one recreate test the agent got the same IP back.
+Bound to 127.0.0.1:8080, with a `wget /healthz` healthcheck and a
+dependency on a healthy agent. Through nginx, check-phase4 measured first
+event 0.13–0.20 s and worst lag 0.06–0.14 s (`WEB_URL=…`; tests and the
+ledger reducer run in the web image, so no host Node is needed).
+
+**Clean-clone run.** Exactly the committable files (`git ls-files -co
+--exclude-standard`: no `.env`, no `node_modules`, no `dist`) were copied to
+a scratch directory and run as a separate compose project
+(`COMPOSE_PROJECT_NAME=l402clean`, fresh volumes), with `ANTHROPIC_API_KEY`
+and `AGENT_MODE` unset and `node`/`npm`/`npx` shadowed by stubs that fail
+loudly. Results: `make setup`, then a `--no-cache --pull` rebuild of the
+three images (3 min 12 s); `make up` on fresh volumes (63 s; the agent
+reported `mode: scripted` and had an empty key); `make demo` (2 bought,
+3 skipped); `make demo BUDGET=30` (1 bought, 1 refused); check-phase1, 2,
+3 (scripted) and 4 (`WEB_URL`) all OK; `make test` 31 + 27 + 9 passed. No
+stub was ever called. The page rendered the 30-sat run correctly in headless
+Chrome. Host tools used besides Docker: make, curl, python3.
+
+**CI.** `.github/workflows/tests.yml` builds the `test` stages of seller-api
+and buyer-agent (the same commands as `make test`), with
+`actions/checkout` pinned to v7.0.1's commit `3d3c42e5` (from the GitHub API).
+Not yet run on GitHub: nothing was pushed in this session.

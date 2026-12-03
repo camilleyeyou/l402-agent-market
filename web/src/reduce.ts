@@ -120,7 +120,13 @@ export function reduce(view: View, e: AgentEvent): View {
       v.question = str(e.question);
       v.status = "running";
       v.budget = { total, perRequest, spent: 0, remaining: total };
-      feed({ kind: "start", title: "Task started", reason: `Budget ${total} sats, at most ${perRequest} per payment.` });
+      const mode =
+        e.mode === "scripted"
+          ? " Scripted mode: fixed rules, no model."
+          : e.mode === "llm"
+            ? ` Model: ${str(e.model) || "Claude"}.`
+            : "";
+      feed({ kind: "start", title: "Task started", reason: `Budget ${total} sats, at most ${perRequest} per payment.${mode}` });
       break;
     }
     case "step":

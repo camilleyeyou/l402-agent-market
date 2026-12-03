@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # Phase 4 check: the web page shows the agent live, and its ledger is real.
 #
-# Proves, against the running stack (infra/scripts/init-network.sh first;
-# needs ANTHROPIC_API_KEY in .env and Node >= 22.18 for .ts without flags):
+# Proves, against the running stack (make up, or infra/scripts/init-network.sh):
 #   0. The page's reducer tests pass and the page type-checks and builds.
-#   1. The built page is served (vite preview) with /api proxied to the
+#   1. The built page is served (vite preview, or the web container) with /api proxied to the
 #      agent: one origin for the page, the task POST and the SSE stream.
 #      Install and build finish first, then the check waits until the page
 #      and the agent (through the page's proxy) both answer a health check.
@@ -18,13 +17,25 @@
 #   4. Every search result has a stated outcome, and every buy or skip
 #      decision has its title, summary and one-line reason to show.
 #
+# Two ways to serve the page:
+#   scripts/check-phase4.sh
+#       builds web/ on the host and serves it with its own vite preview
+#       (needs Node >= 22.18, for .ts without flags).
+#   WEB_URL=http://127.0.0.1:8080 scripts/check-phase4.sh
+#       times the containerised page (the compose `web` service: nginx in
+#       front of the agent). Tests, build and the ledger reducer run in the
+#       web image, so no Node is needed on the host.
+# Either agent mode works (scripted needs no key).
+#
 # Safe to rerun: each task pays anew; earlier invoices are never counted.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
 AGENT="${AGENT_URL:-http://127.0.0.1:8090}"
 PORT="${WEB_PORT:-4173}"
-WEB="http://127.0.0.1:$PORT"
+WEB_URL="${WEB_URL:-}"
+WEB="${WEB_URL:-http://127.0.0.1:$PORT}"
+WEB="${WEB%/}"
 BUDGET="${BUDGET:-200}"
 QUESTION="How does an L402 paywall challenge a client with HTTP 402, and how does the preimage prove that the invoice was paid?"
 TMP="$(mktemp -d)"
@@ -41,21 +52,47 @@ lnc() { local node=$1; shift; docker compose exec -T "$node" lncli --network=reg
 # j '<expr>': evaluate a Python expression over the page's view (V) of the task.
 j() { python3 -c "import json,sys; V=json.load(open(sys.argv[1])); print($1)" "$TMP/view.json"; }
 
+# ledger <events.jsonl>: the page's own reducer over a task's events.
+ledger() {
+  if [ -n "$WEB_URL" ]; then
+    docker run --rm -v "$(cd "$(dirname "$1")" && pwd):/data:ro" l402-agent-market/web:test \
+      node scripts/ledger.ts "/data/$(basename "$1")"
+  else
+    node web/scripts/ledger.ts "$1"
+  fi
+}
+
 section "0. Web page: tests, type-check, build"
-if (cd web && npm ci --no-fund --no-audit --loglevel=error > "$TMP/npm.txt" 2>&1); then
-  pass "npm ci (exact pins from web/package-lock.json)"
+if [ -n "$WEB_URL" ]; then
+  echo "        containerised page at $WEB_URL (no host Node)"
+  if docker build -q --target test -t l402-agent-market/web:test web > /dev/null 2> "$TMP/build-test.txt" \
+     && docker run --rm l402-agent-market/web:test > "$TMP/vitest.txt" 2>&1; then
+    pass "vitest in the web image: $(sed 's/\x1b\[[0-9;]*m//g' "$TMP/vitest.txt" | grep -E 'Tests +[0-9]+' | tr -s ' ' | sed 's/^ //')"
+  else
+    fail "vitest in the web image"; tail -25 "$TMP/vitest.txt" "$TMP/build-test.txt" | sed 's/^/        /'
+  fi
+  # --no-deps: leave the agent as it is (its mode comes from whoever started it).
+  if docker compose up -d --build --quiet-pull --wait --no-deps web > "$TMP/build.txt" 2>&1; then
+    pass "web image built (npm ci, tsc + vite build) and the web service is healthy"
+  else
+    fail "web image build / web service"; tail -15 "$TMP/build.txt" | sed 's/^/        /'
+  fi
 else
-  fail "npm ci"; tail -15 "$TMP/npm.txt" | sed 's/^/        /'
-fi
-if (cd web && npm test --silent > "$TMP/vitest.txt" 2>&1); then
-  pass "vitest: $(grep -E 'Tests +[0-9]+' "$TMP/vitest.txt" | tr -s ' ' | sed 's/^ //')"
-else
-  fail "vitest"; tail -25 "$TMP/vitest.txt" | sed 's/^/        /'
-fi
-if (cd web && npm run build --silent > "$TMP/build.txt" 2>&1); then
-  pass "tsc + vite build"
-else
-  fail "tsc + vite build"; tail -15 "$TMP/build.txt" | sed 's/^/        /'
+  if (cd web && npm ci --no-fund --no-audit --loglevel=error > "$TMP/npm.txt" 2>&1); then
+    pass "npm ci (exact pins from web/package-lock.json)"
+  else
+    fail "npm ci"; tail -15 "$TMP/npm.txt" | sed 's/^/        /'
+  fi
+  if (cd web && npm test --silent > "$TMP/vitest.txt" 2>&1); then
+    pass "vitest: $(grep -E 'Tests +[0-9]+' "$TMP/vitest.txt" | tr -s ' ' | sed 's/^ //')"
+  else
+    fail "vitest"; tail -25 "$TMP/vitest.txt" | sed 's/^/        /'
+  fi
+  if (cd web && npm run build --silent > "$TMP/build.txt" 2>&1); then
+    pass "tsc + vite build"
+  else
+    fail "tsc + vite build"; tail -15 "$TMP/build.txt" | sed 's/^/        /'
+  fi
 fi
 
 section "1. Page served with /api proxied to the agent"
@@ -72,21 +109,23 @@ wait_for() {
   return 1
 }
 if waited=$(wait_for 60 "$AGENT/health" '"ok"'); then
-  pass "agent GET /health answers (after ${waited}s)"
+  pass "agent GET /health answers (after ${waited}s; mode $(curl -s "$AGENT/health" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("mode"))'))"
 else
   fail "agent GET /health did not answer within 60s"
   echo; echo "Agent not reachable; run infra/scripts/init-network.sh first"; exit 1
 fi
-(cd web && AGENT_URL="$AGENT" exec node_modules/.bin/vite preview --port "$PORT" --strictPort > "$TMP/preview.txt" 2>&1) &
-PREVIEW_PID=$!
-wait_for 30 "$WEB/" 'id="root"' > /dev/null
-# --strictPort makes our preview exit if a stale server holds the port; then
-# the checks below would talk to that server, not this build. Refuse.
-if ! kill -0 "$PREVIEW_PID" 2>/dev/null; then
-  fail "vite preview did not start on :$PORT (port in use?)"; sed 's/^/        /' "$TMP/preview.txt" | tail -5
-  echo; echo "PHASE 4 FAILED: free port $PORT or set WEB_PORT"; exit 1
+if [ -z "$WEB_URL" ]; then
+  (cd web && AGENT_URL="$AGENT" exec node_modules/.bin/vite preview --port "$PORT" --strictPort > "$TMP/preview.txt" 2>&1) &
+  PREVIEW_PID=$!
+  wait_for 30 "$WEB/" 'id="root"' > /dev/null
+  # --strictPort makes our preview exit if a stale server holds the port; then
+  # the checks below would talk to that server, not this build. Refuse.
+  if ! kill -0 "$PREVIEW_PID" 2>/dev/null; then
+    fail "vite preview did not start on :$PORT (port in use?)"; sed 's/^/        /' "$TMP/preview.txt" | tail -5
+    echo; echo "PHASE 4 FAILED: free port $PORT or set WEB_PORT"; exit 1
+  fi
+  pass "this check's own vite preview is serving :$PORT"
 fi
-pass "this check's own vite preview is serving :$PORT"
 # Both health checks must answer before section 2 starts its clock.
 if waited=$(wait_for 30 "$WEB/" 'id="root"'); then pass "page served at $WEB (after ${waited}s)"; else fail "page not served at $WEB within 30s"; fi
 if waited=$(wait_for 30 "$WEB/api/health" '"ok"'); then
@@ -126,7 +165,7 @@ check "first event ${first_s:-?}s after the POST (< 1.0s)" python3 -c "import sy
 check "every event arrived within ${max_lag:-?}s of being emitted (< 1.0s; no proxy buffering)" python3 -c "import sys; sys.exit(not float('${max_lag:-99}') < 1.0)"
 
 section "3. Every ledger row matches a settled invoice on lnd-seller, by hash"
-if node web/scripts/ledger.ts "$TMP/events.jsonl" > "$TMP/view.json"; then pass "page reducer read the task's events"; else fail "page reducer"; fi
+if ledger "$TMP/events.jsonl" > "$TMP/view.json"; then pass "page reducer read the task's events"; else fail "page reducer"; fi
 check "task done ($(j 'V["status"]'))" [ "$(j 'V["status"]')" = done ]
 n_paid=$(j 'len([r for r in V["ledger"] if r["paid"]])')
 check "at least one paid ledger row (got $n_paid)" [ "${n_paid:-0}" -ge 1 ]

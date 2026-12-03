@@ -6,12 +6,15 @@
     GET  /tasks/{id}/events   server-sent events: replays the log, then
                               follows it until "task_finished". Resumes
                               after Last-Event-ID (or ?after=<seq>).
-    GET  /health
+    GET  /health              {"status", "tasks", "mode", "model"}
 
 Each task gets its own PaymentClient, so its own SDK budget and token
 cache. The budget comes from env (BUDGET_PER_REQUEST_SATS,
 BUDGET_TOTAL_SATS). A request may lower the total for one task, never raise
 it.
+
+The mode (scripted | llm) comes from AGENT_MODE and ANTHROPIC_API_KEY; see
+agent/scripted.py. task_started and /health report it.
 
 Run: uvicorn --factory agent.server:create_app_from_env
 """
@@ -34,6 +37,7 @@ from .events import EventLog
 from .graph import AgentDeps, run_agent
 from .llm import Brain
 from .payment import BudgetLimits, PaymentClient, RealPaymentClient
+from .scripted import Mode, ModeError, ScriptedBrain, select_mode
 
 MAX_TASKS_KEPT = 200
 
@@ -50,10 +54,13 @@ class Settings:
     lnd_tls_cert: str = "/agent-creds/ca.pem"
     lnd_macaroon: str = "/agent-creds/pay.macaroon"
     model: str = "claude-sonnet-5-5"
+    mode: Mode = "llm"
 
     @classmethod
-    def from_env(cls) -> "Settings":
-        e = os.environ.get
+    def from_env(cls, env: dict[str, str] | None = None) -> "Settings":
+        """Raises ModeError for a bad AGENT_MODE, or llm without a key."""
+        env = dict(os.environ) if env is None else env
+        e = env.get
         d = cls()
         return cls(
             seller_url=e("SELLER_URL", d.seller_url).rstrip("/"),
@@ -65,7 +72,8 @@ class Settings:
             lnd_grpc_url=e("LND_GRPC_URL", d.lnd_grpc_url),
             lnd_tls_cert=e("LND_TLS_CERT", d.lnd_tls_cert),
             lnd_macaroon=e("LND_MACAROON", d.lnd_macaroon),
-            model=e("AGENT_MODEL", d.model),
+            model=e("AGENT_MODEL") or d.model,
+            mode=select_mode(env),
         )
 
 
@@ -104,6 +112,8 @@ def create_app(
         await ev.emit(
             "task_started",
             question=rec.question,
+            mode=settings.mode,
+            model=settings.model if settings.mode == "llm" else None,
             budget={
                 "per_request_max_sats": rec.limits.per_request_max_sats,
                 "total_max_sats": rec.limits.total_max_sats,
@@ -141,7 +151,12 @@ def create_app(
 
     @app.get("/health")
     def health() -> dict:
-        return {"status": "ok", "tasks": len(tasks)}
+        return {
+            "status": "ok",
+            "tasks": len(tasks),
+            "mode": settings.mode,
+            "model": settings.model if settings.mode == "llm" else None,
+        }
 
     @app.post("/tasks", status_code=202)
     async def create_task(body: TaskIn) -> dict:
@@ -206,9 +221,11 @@ def create_app(
 
 
 def create_app_from_env() -> FastAPI:
-    from .llm import ClaudeBrain
-
-    settings = Settings.from_env()
+    try:
+        settings = Settings.from_env()
+    except ModeError as e:
+        # Fail at startup with the reason, not on the first task.
+        raise SystemExit(f"buyer-agent: {e}") from None
 
     async def real_payments(limits: BudgetLimits) -> PaymentClient:
         return await RealPaymentClient.connect(
@@ -219,4 +236,11 @@ def create_app_from_env() -> FastAPI:
             max_fee_sats=settings.max_fee_sats,
         )
 
-    return create_app(settings, ClaudeBrain(settings.model), real_payments)
+    if settings.mode == "llm":
+        from .llm import ClaudeBrain
+
+        brain: Brain = ClaudeBrain(settings.model)
+    else:
+        brain = ScriptedBrain()
+    print(f"buyer-agent: mode={settings.mode}" + (f" model={settings.model}" if settings.mode == "llm" else ""), flush=True)
+    return create_app(settings, brain, real_payments)

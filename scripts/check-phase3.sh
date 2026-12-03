@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Phase 3 check: the buyer agent buys docs over Lightning and writes the answer.
 #
-# Proves, against the running stack (infra/scripts/init-network.sh first;
-# needs ANTHROPIC_API_KEY in .env):
+# Proves, against the running stack (make up, or infra/scripts/init-network.sh):
 #   0. The agent's unit tests pass (FakePaymentClient, no node, no API key).
-#   1. The agent service is up with RealPaymentClient on regtest.
+#   1. The agent service is up with RealPaymentClient on regtest, in the
+#      mode asked for, and /health reports that mode.
 #   2. Run A, 200-sat budget, a two-part question: the agent buys at least
 #      two docs, each a real 25-sat payment, and ends with a report built
 #      from them that lists what was bought and the sats spent.
@@ -14,6 +14,12 @@
 #   4. Every payment hash from both runs is SUCCEEDED on lnd-buyer and
 #      SETTLED at 25 sats on lnd-seller. Matched by hash, never by counts.
 #   5. Both reports and both event logs are printed.
+#
+# Both modes:
+#   AGENT_MODE=scripted scripts/check-phase3.sh   # fixed decisions, no key needed
+#   AGENT_MODE=llm scripts/check-phase3.sh        # Claude; needs ANTHROPIC_API_KEY in .env
+# Unset, the agent picks llm when a key is set, else scripted (as in compose).
+# The mode is passed to docker compose, which recreates the agent if it changed.
 #
 # Safe to rerun: each task gets its own SDK client, so every run pays anew.
 set -uo pipefail
@@ -95,21 +101,36 @@ else
 fi
 
 section "1. Agent service with RealPaymentClient"
-key_set=$( { [ -n "${ANTHROPIC_API_KEY:-}" ] || grep -qE '^ANTHROPIC_API_KEY=.+' .env 2>/dev/null; } && echo yes || echo no)
-check "ANTHROPIC_API_KEY is set (env or .env)" [ "$key_set" = yes ]
-if [ "$key_set" != yes ]; then echo; echo "PHASE 3 FAILED: set ANTHROPIC_API_KEY in .env"; exit 1; fi
+WANT_MODE="${AGENT_MODE:-}"
+case "$WANT_MODE" in
+  ""|scripted|llm) ;;
+  *) echo "AGENT_MODE must be scripted, llm or unset (got '$WANT_MODE')"; exit 2 ;;
+esac
+if [ "$WANT_MODE" = llm ]; then
+  key_set=$( { [ -n "${ANTHROPIC_API_KEY:-}" ] || grep -qE '^ANTHROPIC_API_KEY=.+' .env 2>/dev/null; } && echo yes || echo no)
+  check "ANTHROPIC_API_KEY is set for llm mode (env or .env)" [ "$key_set" = yes ]
+  if [ "$key_set" != yes ]; then echo; echo "PHASE 3 FAILED: set ANTHROPIC_API_KEY in .env, or run with AGENT_MODE=scripted"; exit 1; fi
+fi
+# Shell env beats .env in compose interpolation, so AGENT_MODE here wins.
 docker compose up -d --build --quiet-pull --wait buyer-agent > "$TMP/up.txt" 2>&1 \
-  || { tail -10 "$TMP/up.txt" | sed 's/^/        /'; }
-code=$(curl -s -o /dev/null -w '%{http_code}' "$AGENT/health")
+  || { tail -10 "$TMP/up.txt" | sed 's/^/        /'; docker compose logs --tail 5 buyer-agent | sed 's/^/        /'; }
+code=$(curl -s -o "$TMP/health.json" -w '%{http_code}' "$AGENT/health")
 check "GET /health on the agent -> 200 (got $code)" [ "$code" = 200 ]
-if [ "$code" != 200 ]; then echo; echo "Agent not reachable; run infra/scripts/init-network.sh first"; exit 1; fi
-echo "        model: $(docker compose exec -T buyer-agent printenv AGENT_MODEL </dev/null)"
+if [ "$code" != 200 ]; then echo; echo "Agent not reachable; run make up (or infra/scripts/init-network.sh) first"; exit 1; fi
+MODE=$(py 'd.get("mode")' < "$TMP/health.json")
+echo "        mode: $MODE   model: $(py 'd.get("model")' < "$TMP/health.json")"
+if [ -n "$WANT_MODE" ]; then
+  check "/health reports the mode asked for (AGENT_MODE=$WANT_MODE, got $MODE)" [ "$MODE" = "$WANT_MODE" ]
+else
+  check "/health reports a mode (got $MODE)" [ "$MODE" = scripted -o "$MODE" = llm ]
+fi
 in_agent=$(docker compose exec -T buyer-agent sh -c 'id -u; ls /agent-creds' </dev/null | tr '\n' ' ')
 check "agent runs as nobody and sees only ca.pem + pay.macaroon ($in_agent)" [ "$in_agent" = "65534 ca.pem pay.macaroon " ]
 
 section "2. Run A: 200-sat budget"
 check "task finished (stream ended with task_finished)" run_task A 200
 check "task status done" [ "$(ev A 'E[-1].get("status")')" = done ]
+check "task_started reports the mode ($MODE)" [ "$(ev A 'T("task_started")[0].get("mode")')" = "$MODE" ]
 check "budget from env: 50 per request, 200 total" \
   [ "$(ev A 'T("task_started")[0]["budget"]')" = "{'per_request_max_sats': 50, 'total_max_sats': 200}" ]
 n_paid=$(ev A 'len([p for p in T("payment") if p["paid"]])')
@@ -129,6 +150,13 @@ check "the answer cites only bought docs, at least one ($(ev A 'sorted(C)'))" \
 check "report lists every purchase with its hash and the sats spent" \
   [ "$(ev A 'all(p["payment_hash"] in R["text"] for p in T("payment")) and (str(R["spent_sats"])+" sats spent") in R["text"] and R["spent_sats"]==25*len(T("payment"))')" = True ]
 check "task_finished spent_sats matches the payments" [ "$(ev A 'E[-1]["spent_sats"]==25*len(T("payment"))')" = True ]
+
+if [ "$MODE" = scripted ]; then
+  check "scripted: the top two search hits bought, the rest skipped with a reason" \
+    [ "$(ev A '[d["action"] for d in T("decision")] == ["buy","buy"] + ["skip"]*(len(T("decision"))-2) and [p["doc_id"] for p in T("payment")] == [d["doc_id"] for d in T("decision")][:2] and all(d["reason"].startswith("Scripted:") for d in T("decision"))')" = True ]
+  check "scripted: the answer is labelled scripted, with no model call" \
+    [ "$(ev A 'R["answer"].startswith("Scripted answer") and not T("error")')" = True ]
+fi
 
 section "3. Run B: 30-sat budget"
 check "task finished (stream ended with task_finished)" run_task B 30
@@ -172,8 +200,8 @@ done
 
 echo
 if [ "$fails" -eq 0 ]; then
-  echo "PHASE 3 OK"
+  echo "PHASE 3 OK ($MODE mode)"
 else
-  echo "PHASE 3 FAILED: $fails check(s)"
+  echo "PHASE 3 FAILED ($MODE mode): $fails check(s)"
   exit 1
 fi

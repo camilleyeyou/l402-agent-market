@@ -1,14 +1,18 @@
 # l402-agent-market — regtest only. No real funds, ever.
 #
-# bitcoind, two lnd nodes, the Knowledge API (seller-api), and Aperture in
-# front of it. lnget is a tool container (profile "tools"), run on demand.
+# bitcoind, two lnd nodes, the Knowledge API (seller-api), Aperture in front
+# of it, the buyer agent and the web page. lnget is a tool container
+# (profile "tools"), run on demand. Start everything with the Makefile:
+#
+#   make setup && make up && make demo   # then open http://127.0.0.1:8080
 #
 #   infra/scripts/init-network.sh   # bring up, fund, open channel, start aperture
 #                                   # (also the way to restart: it reconnects
 #                                   # the peers and re-copies Aperture's creds)
 #   scripts/check-phase1.sh         # prove the paywall works
 #   scripts/check-phase2.sh         # ten questions buy ten docs; token reuse
-#   scripts/check-phase3.sh         # the buyer agent buys docs and reports (needs ANTHROPIC_API_KEY in .env)
+#   scripts/check-phase3.sh         # the buyer agent buys docs and reports (AGENT_MODE=scripted|llm)
+#   scripts/check-phase4.sh         # the page's events arrive live; its ledger matches lnd-seller
 #
 # Every image is pinned by digest. Digests checked on Docker Hub, 2026-12-02.
 
@@ -101,7 +105,7 @@ services:
     ports:
       - "127.0.0.1:8081:8081"
 
-  # The buyer agent (phase 3): LangGraph + Claude, pays through the L402 SDK
+  # The buyer agent (phase 3): LangGraph + Claude (or scripted), pays through the L402 SDK
   # from lnd-buyer. It sees only ca.pem and a pay-only macaroon
   # (offchain:read, offchain:write, info:read), never admin.macaroon.
   #   POST http://127.0.0.1:8090/tasks   GET /tasks/{id}/events (SSE)
@@ -117,8 +121,11 @@ services:
       aperture:
         condition: service_started
     environment:
-      # From .env (not in git). Empty means every model call fails and the
-      # agent falls back; check-phase3.sh refuses to run without it.
+      # scripted | llm. Unset: llm when ANTHROPIC_API_KEY is set, else
+      # scripted (fixed decisions, no model, real payments). llm without a
+      # key stops the agent at startup. See .env.example.
+      AGENT_MODE: ${AGENT_MODE:-}
+      # From .env (not in git). Needed only for AGENT_MODE=llm.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       # From .env; Sonnet tier by default (see .env.example).
       AGENT_MODEL: ${AGENT_MODEL:-claude-sonnet-5-5}
@@ -136,6 +143,27 @@ services:
       - "127.0.0.1:8090:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # The page (phase 4), built and served by nginx: no Node on the host.
+  # /api/* goes to the agent with the prefix stripped (one origin, no CORS);
+  # the SSE stream is not buffered. See web/Dockerfile and web/nginx.conf.
+  #   http://127.0.0.1:8080
+  web:
+    image: l402-agent-market/web:phase5
+    build:
+      context: ./web
+      target: runtime
+    restart: unless-stopped
+    depends_on:
+      buyer-agent:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 5s
       timeout: 5s
       retries: 20

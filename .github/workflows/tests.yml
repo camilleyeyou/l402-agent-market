@@ -1,0 +1,30 @@
+# Unit tests from phases 2 and 3: the seller API's endpoint tests and the
+# buyer agent's tests with FakePaymentClient. No Lightning node, no API key.
+# Each runs in its Dockerfile's `test` stage, so CI installs exactly the
+# hash-pinned packages the images use (the same commands as `make test`).
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [seller-api, buyer-agent]
+    steps:
+      # actions/checkout v7.0.1, pinned by commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build the test image
+        run: docker build --target test -t "l402-agent-market/${{ matrix.service }}:test" "${{ matrix.service }}"
+      - name: Run the unit tests
+        run: docker run --rm "l402-agent-market/${{ matrix.service }}:test"

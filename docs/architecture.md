@@ -118,7 +118,8 @@ and reruns leave settled invoices behind, so counts and totals drift.
 l402-agent-market/
   README.md
   CLAUDE.md
-  Makefile                 # make setup | make up | make demo | make down
+  Makefile                 # make setup | up | demo | down | test | clean
+  .github/workflows/tests.yml  # CI: seller and agent unit tests (no node, no key)
   docker-compose.yml       # bitcoind, lnd-seller, lnd-buyer, aperture, api, agent, web
   .env.example
   infra/
@@ -134,9 +135,10 @@ l402-agent-market/
     requirements-l402.txt            # l402sdk==0.2.1, hash-pinned (the lock must match it)
     requirements-l402-langchain.txt  # l402sdk-langchain==0.2.1, hash-pinned, not used
     lock.sh                  # regenerate the lock; --check verifies the l402sdk hashes
-    agent/                   # payment.py, llm.py, graph.py, events.py, server.py
+    agent/                   # payment.py, llm.py, scripted.py, graph.py, events.py, server.py
     tests/
-  web/                     # React + TypeScript screen (npm run dev -> :5173, /api proxied to the agent)
+  web/                     # React + TypeScript screen; Dockerfile + nginx.conf serve it on :8080
+                           # (/api proxied to the agent); npm run dev -> :5173 for development
   pricer/                  # stretch 1: GetPrice-only pricesrpc server
   mcp-server/              # stretch 2: paid API as an MCP tool
   prompts/                 # one build prompt per phase
