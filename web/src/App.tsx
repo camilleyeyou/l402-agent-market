@@ -216,6 +216,17 @@ const ICON: Record<string, string> = {
 
 function Results({ view }: { view: View }) {
   const docs = view.docOrder.map((id) => view.docs[id]).filter(Boolean);
+  // While the task runs, keep the row just decided in view, as the steps
+  // column does with its latest step.
+  const latest = docs.reduce<string | null>(
+    (best, d) => (d.decision && (!best || d.decision.seq > (view.docs[best].decision?.seq ?? 0)) ? d.doc_id : best),
+    null,
+  );
+  const rowRefs = useRef(new Map<string, HTMLLIElement>());
+  const running = view.status === "running";
+  useEffect(() => {
+    if (running && latest) rowRefs.current.get(latest)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [latest, running, view.lastSeq]);
   if (docs.length === 0) {
     return (
       <p className="placeholder">
@@ -236,7 +247,14 @@ function Results({ view }: { view: View }) {
       </div>
       <ul className="rows">
         {states.map(({ d, s }) => (
-          <li key={d.doc_id} className={`row s-${s.key}`}>
+          <li
+            key={d.doc_id}
+            className={`row s-${s.key}`}
+            ref={(el) => {
+              if (el) rowRefs.current.set(d.doc_id, el);
+              else rowRefs.current.delete(d.doc_id);
+            }}
+          >
             <div className={`verdict v-${s.key}`}>
               <span className="vicon" aria-hidden>{ICON[s.key]}</span>
               {s.label}

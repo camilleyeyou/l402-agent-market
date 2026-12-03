@@ -474,7 +474,13 @@ all passed with no fix needed.
 (`AGENT_URL`, default `http://127.0.0.1:8090`) for both `vite` and `vite
 preview` (`proxy` is a shared server/preview option in Vite 8.3.8's types).
 The agent stays unchanged and CORS-free. check-phase4 measured the proxy as
-not buffering SSE: first event 0.16 s after the POST, worst event lag 0.07 s.
+not buffering SSE: first event 0.16–0.25 s after the POST, worst event lag
+0.07–0.11 s over three passing runs. One run measured 2.9 s, with the events
+emitted on time but delivered late. It ran right after `npm ci` and a build,
+with a browser and the dev server attached. It did not recur in two more
+runs, and probing `/health` every 50 ms over four task starts found no
+agent event-loop stall (worst 0.09 s). The check keeps its 1 s limit, so a
+repeat would show up.
 
 **No backend change for buy/skip rows.** `decision` events carry no
 summary. The page joins them by `doc_id` to `search`/`candidates`, whose
@@ -492,8 +498,9 @@ on `GET /tasks/{id}` shows "Task lost" (tasks live in memory). The reducer
 ignores seq ≤ last seen, so replays are idempotent.
 
 **One ledger rule, shared with the check.** `web/src/reduce.ts` uses only
-erasable TypeScript, so `node web/scripts/ledger.ts events.jsonl` (Node
-≥ 22.12, type stripping) runs the page's own reducer. check-phase4 matches
+erasable TypeScript, so `node web/scripts/ledger.ts events.jsonl` runs the
+page's own reducer. That needs unflagged type stripping: Node ≥ 22.18 (or
+23.6), so `engines` says >=22.18.0 even though Vite alone needs only 22.12. check-phase4 matches
 each paid row's full hash against lnd-seller (`SETTLED`, value and amount
 paid equal to the row's `amount_sats`). It also fails unless the matched
 count equals the paid-row count, because an earlier draft passed with zero
@@ -508,10 +515,13 @@ places: the row, the budget panel and the ledger.
 **Pins.** Exact versions in `web/package.json` with a committed lockfile
 (`npm ci`): react/react-dom 19.3.1, vite 8.3.8, @vitejs/plugin-react 6.3.0,
 typescript 7.0.2, vitest 5.1.1, @types/react(-dom) 19.3.0, @types/node 24.19.2.
-All were published before 2026-11-19, matching the Python lock's cutoff. Each
-is the current npm `latest`, or for vite, plugin-react, vitest and @types/react
-the newest release before the cutoff. There is no compose service yet; the
-page runs with `npm run dev` (phase 5's Makefile wraps it).
+Every direct dependency was published before 2026-11-19, the Python lock's
+cutoff. react, react-dom, typescript and @types/react-dom are the current npm
+`latest`. vite, plugin-react, vitest and @types/react are the newest releases
+before the cutoff, and @types/node is the newest 24.x before it, to match
+Node 24. Transitive versions are pinned by the lockfile, not by date. There is
+no compose service yet: the page runs with `npm run dev`, and phase 5's
+Makefile wraps it.
 
 **Chrome quirk.** In current Chrome `scrollIntoView()` returns a Promise.
 An arrow-bodied `useEffect(() => el.scrollIntoView())` therefore returns a

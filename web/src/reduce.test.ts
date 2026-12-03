@@ -121,6 +121,18 @@ describe("reduce", () => {
     expect(rowState(v.docs["http-402"], v)).toMatchObject({ key: "failed", label: "Not delivered" });
   });
 
+  it("keeps 'not delivered' when purchase_failed comes before the payment (exception path)", () => {
+    const events = scenario(200);
+    events.push(
+      ev("decision", { doc_id: "preimage", title: "The preimage", action: "buy", reason: "Proof part.", price_sats: 25, budget_left_sats: 175 }),
+      ev("purchase_failed", { doc_id: "preimage", url: "u", error: "ConnectError: reset" }),
+      ev("payment", { doc_id: "preimage", url: "u", amount_sats: 25, fee_sats: 0, payment_hash: H2, paid: true, cached: false, status: null }),
+    );
+    const v = reduceAll(events);
+    expect(v.ledger.at(-1)).toMatchObject({ doc_id: "preimage", status: "paid-not-delivered", payment_hash: H2, paid: true, detail: "ConnectError: reset" });
+    expect(rowState(v.docs.preimage, v)).toMatchObject({ key: "failed", label: "Not delivered" });
+  });
+
   it("waits, then names undecided rows when the task ends", () => {
     const events = scenario(200);
     const running = reduceAll(events);

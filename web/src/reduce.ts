@@ -204,6 +204,9 @@ export function reduce(view: View, e: AgentEvent): View {
     case "payment": {
       const id = str(e.doc_id);
       const paid = e.paid === true;
+      // On the agent's exception path, purchase_failed comes *before* the
+      // payment it made anyway (graph.py buy()). Keep the failure.
+      const failed = v.docs[id]?.outcome === "failed";
       const row: LedgerRow = {
         seq: e.seq,
         doc_id: id,
@@ -212,10 +215,11 @@ export function reduce(view: View, e: AgentEvent): View {
         fee_sats: num(e.fee_sats),
         payment_hash: typeof e.payment_hash === "string" ? e.payment_hash : null,
         paid,
-        status: paid ? "paid" : "token-reused",
+        status: paid ? (failed ? "paid-not-delivered" : "paid") : "token-reused",
+        detail: failed ? v.docs[id]?.outcomeDetail : undefined,
       };
       v.ledger = [...v.ledger, row];
-      setDoc(id, { outcome: paid ? "paid" : "cached" });
+      if (!failed) setDoc(id, { outcome: paid ? "paid" : "cached" });
       feed(
         paid
           ? { kind: "paid", title: `Paid ${row.amount_sats} sats: ${row.title}`, reason: `Routing fee ${row.fee_sats} sats. Payment hash ${shortHash(row.payment_hash)}.` }

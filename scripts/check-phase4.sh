@@ -2,7 +2,7 @@
 # Phase 4 check: the web page shows the agent live, and its ledger is real.
 #
 # Proves, against the running stack (infra/scripts/init-network.sh first;
-# needs ANTHROPIC_API_KEY in .env and Node >= 22.12):
+# needs ANTHROPIC_API_KEY in .env and Node >= 22.18 for .ts without flags):
 #   0. The page's reducer tests pass and the page type-checks and builds.
 #   1. The built page is served (vite preview) with /api proxied to the
 #      agent: one origin for the page, the task POST and the SSE stream.
@@ -59,9 +59,16 @@ section "1. Page served with /api proxied to the agent"
 code=$(curl -s -o /dev/null -w '%{http_code}' "$AGENT/health")
 check "agent GET /health -> 200 (got $code)" [ "$code" = 200 ]
 if [ "$code" != 200 ]; then echo; echo "Agent not reachable; run infra/scripts/init-network.sh first"; exit 1; fi
-(cd web && AGENT_URL="$AGENT" exec npx vite preview --port "$PORT" --strictPort > "$TMP/preview.txt" 2>&1) &
+(cd web && AGENT_URL="$AGENT" exec node_modules/.bin/vite preview --port "$PORT" --strictPort > "$TMP/preview.txt" 2>&1) &
 PREVIEW_PID=$!
 for _ in $(seq 1 40); do curl -sf -o /dev/null "$WEB/" && break; sleep 0.25; done
+# --strictPort makes our preview exit if a stale server holds the port; then
+# the checks below would talk to that server, not this build. Refuse.
+if ! kill -0 "$PREVIEW_PID" 2>/dev/null; then
+  fail "vite preview did not start on :$PORT (port in use?)"; sed 's/^/        /' "$TMP/preview.txt" | tail -5
+  echo; echo "PHASE 4 FAILED: free port $PORT or set WEB_PORT"; exit 1
+fi
+pass "this check's own vite preview is serving :$PORT"
 check "page served at $WEB" sh -c "curl -sf '$WEB/' | grep -q 'id=\"root\"'"
 check "agent reachable through the page's origin ($WEB/api/health)" sh -c "curl -sf '$WEB/api/health' | grep -q '\"ok\"'"
 
