@@ -607,3 +607,125 @@ then check-phase1 to 4 (phase 4 against the containerised page,
 about 7 minutes and passed on three consecutive attempts, so it runs on
 every push rather than manual-only. The unit job stays on the pinned
 `ubuntu-24.04`; e2e uses `ubuntu-latest` as asked.
+
+## Phase 5 stretch 1: the pricer (verified 2026-12-03)
+
+**Result: one payment = one doc is now enforced by Aperture.** The docs
+service uses `dynamicprice` with `pricer/`, a `GetPrice`-only gRPC server
+(25 sats for `^/v1/docs/[A-Za-z0-9][A-Za-z0-9._-]*$`). Rerun of the phase 2
+check: lnget sent the doc A token to doc B, Aperture logged
+`Authentication failed. Sending 402.` (twice per doc B request: lnget's
+own retry flow, explained in "Two 402s per lnget purchase" below), and
+lnget paid
+a new invoice: `l402_paid: true`, a new hash, `SETTLED` at 25 sats on
+lnd-seller. Before the pricer the same request got 200 with no payment.
+A control runs first: the doc A token sent back to doc A still gets 200
+with no new payment, so the check cannot pass on a verifier that rejects
+every token. check-phase1 to 4 passed locally (phase 3 scripted, phase 4
+via `WEB_URL`), and `make test` passed (pricer 4, seller 31, agent 27, web 9).
+
+**Read at v0.6.3 (commit `bebc5c3`) before writing it:**
+- `pricesrpc/prices.proto`: `GetPrice(path, http_request_text) ->
+  price_sats`. The other five RPCs are for `metered` and MPP sessions; the
+  pricer embeds `UnimplementedPricesServer` for them.
+- `sample-conf.yaml` `dynamicprice`: `enabled`, `grpcaddress`, `insecure`,
+  `tlscertpath`, `metered`, `usagetailbytes`; `price` is ignored when
+  enabled, so our config drops it. The sample says `tlscertpath` "must be
+  set" if `insecure` is true; `pricer/grpcPricer.go` (`NewGRPCPricer`) does
+  the opposite (insecure dials plaintext and reads no cert), and the code
+  is what runs. We use `insecure: true` on the compose network (regtest only).
+- `proxy/service.go` `ResourceName`: with `DynamicPrice.Enabled`, the token's
+  resource is service name + request path. That is the binding.
+- `proxy/proxy.go`: **a `GetPrice` of 0 lets the request through free.**
+  So the pricer never answers 0; an unknown path gets `InvalidArgument`,
+  which Aperture turns into HTTP 500 with no invoice (measured:
+  `/v1/docs/a/b` -> 500; search stays 200).
+- `services.go` `ServiceTimeouts`: for dynamic-price services the timeout
+  caveat is written under the token's own (per-path) name, so `timeout:
+  3600` still works. The doc A control above confirms it on a real token.
+
+**Build: inside a checkout of Aperture v0.6.3.** Aperture's go.mod says
+`go 1.26.0` and has `replace` directives (a protobuf fork, an lndclient
+fork), which only apply in its own module. So `pricer/Dockerfile` fetches
+Aperture by commit hash (`bebc5c3…`, the commit tag v0.6.3 points to; not
+the tag, which could be moved), checks `HEAD` equals it, copies `main.go`
+into `cmd/l402-pricer/` and builds
+there with `-mod=readonly`: Aperture's generated `pricesrpc` and every
+module checked against Aperture's own go.sum, with no go.sum of ours. Builder
+`golang:1.26.0-alpine3.23@sha256:d4c4845f…` (Aperture's Dockerfile uses
+`golang:1.26.0-alpine`); runtime is `scratch`, non-root, 15 MB. The first
+build takes about 3 minutes (module downloads).
+
+**Readiness.** Aperture's gRPC client connects lazily, so a request before
+the pricer is up would get a 500, not a startup failure. The binary has a
+`-healthcheck` flag (it calls its own `GetPrice` and expects 25), which is
+the compose healthcheck, and Aperture depends on `pricer: service_healthy`.
+The healthcheck path is not logged, so the log shows only real requests.
+
+**Aperture restarts with the pricer (found 2026-12-04).** CI run
+[47305732815](https://github.com/camilleyeyou/l402-agent-market/actions/runs/47305732815)
+failed check-phase3: the agent's doc purchases got HTTP 500, and Aperture
+logged `dial tcp 172.18.0.6:10010: connect: connection refused`. The
+check's `docker compose up -d --build buyer-agent` had recreated the
+pricer on a new IP, but Aperture kept the old one. Aperture builds its
+client with `grpc.NewClient` (`pricer/grpcPricer.go`), which uses gRPC's
+`dns` resolver, and that resolver re-resolves a name at most every 30 s.
+Reproduced locally: after the pricer moved IP, Aperture answered 500 for
+about 24 s, then recovered. The fix is `depends_on: pricer: {condition:
+service_healthy, restart: true}` on Aperture. Measured: when compose
+recreates the pricer, it now stops Aperture, starts the new pricer (IP
+`.9` -> `.6` here), then starts Aperture, and the first doc request gets
+402. `restart: true` only applies when compose updates an existing pricer;
+if the pricer is missing and compose creates it, Aperture is left as it
+was. Earlier green runs did the same recreate, and their pricer most likely
+kept its IP.
+
+**Wiring.** `make setup` builds the pricer; `make test` and the CI unit
+matrix run its tests (compiled at build time, so running them needs no
+network). The agent is unchanged: it already bought one URL per doc.
+
+**CI.** Run [47272791075](https://github.com/camilleyeyou/l402-agent-market/actions/runs/47272791075)
+on branch `stretch1-pricer` (commit `cf75c18`): unit jobs for pricer,
+seller-api and buyer-agent, and e2e on a fresh runner (6 min 38 s), all
+green. The e2e log shows the new section 4 on fresh volumes: the doc A
+control passed and doc B paid a new hash, `SETTLED` at 25 sats. The
+follow-up commit only turns the `Sending 402` log count into an
+informational line (a token-less request also logs one, and the window
+compares the host clock with Docker's) and adds these notes.
+Behaviour changes: a malformed doc path now gets 500 (no invoice) instead
+of 402, and `make setup` clones Aperture and builds the pricer (~3 min
+cold).
+
+**Two 402s per lnget purchase (explained 2026-12-04).** The cause is lnget
+v1.1.0, not Aperture or the pricer, and it happens with or without a
+cached token. Source read:
+- lnget `client/transport.go` `RoundTrip` (commit `c855f41`) sends the
+  request (with the cached token if it has one) and gets a 402. It throws
+  that challenge away, takes its per-domain lock, and sends the request
+  again with no credential "to get a fresh 402 challenge". It pays that
+  second invoice.
+- Aperture v0.6.3 `proxy/proxy.go`: each `Sending 402` line is one
+  `handlePaymentRequired` call. With MPP off (our config), that call mints
+  one L402, which is one `AddInvoice` on lnd-seller (`auth/authenticator.go`,
+  `challenger/lnd.go` `NewChallenge`).
+
+Measured on lnd-seller, matching new invoices by `add_index` and by hash:
+
+| Purchase | `Sending 402` | New invoices | Settled |
+|---|---|---|---|
+| lnget, no cached token, doc A | 2 | 2 | 1 |
+| lnget, doc A token sent to doc A | 0 | 0 | 0 |
+| lnget, doc A token, buys doc B | 2 | 2 | 1 |
+| buyer agent (L402 SDK), one task, 2 docs | 2 | 2 | 2 |
+
+In both lnget cases the earlier invoice stays `OPEN`, is never paid, and
+expires (lnd's default 86400 s). The later one is `SETTLED` at 25 sats.
+The agent's L402 SDK pays the invoice from the first 402, so it creates
+one invoice per doc, and the hashes match its `payment` events.
+
+So every purchase settles exactly one invoice. An lnget purchase creates
+two invoices and the agent creates one. The `challengeratelimit` counts
+challenges, so lnget uses two per purchase (1000/h leaves plenty of room).
+My earlier note saying a token-less buy logged a single 402 was wrong:
+it logs two. The check scripts already match payments by hash, so the
+unpaid invoices do not affect them.

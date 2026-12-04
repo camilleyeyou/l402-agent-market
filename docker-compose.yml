@@ -1,7 +1,7 @@
 # l402-agent-market — regtest only. No real funds, ever.
 #
 # bitcoind, two lnd nodes, the Knowledge API (seller-api), Aperture in front
-# of it, the buyer agent and the web page. lnget is a tool container
+# of it with its price server (pricer), the buyer agent and the web page. lnget is a tool container
 # (profile "tools"), run on demand. Start everything with the Makefile:
 #
 #   make setup && make up && make demo   # then open http://127.0.0.1:8080
@@ -10,7 +10,7 @@
 #                                   # (also the way to restart: it reconnects
 #                                   # the peers and re-copies Aperture's creds)
 #   scripts/check-phase1.sh         # prove the paywall works
-#   scripts/check-phase2.sh         # ten questions buy ten docs; token reuse
+#   scripts/check-phase2.sh         # ten questions buy ten docs; a doc A token pays again at doc B
 #   scripts/check-phase3.sh         # the buyer agent buys docs and reports (AGENT_MODE=scripted|llm)
 #   scripts/check-phase4.sh         # the page's events arrive live; its ledger matches lnd-seller
 #
@@ -88,6 +88,24 @@ services:
       timeout: 5s
       retries: 20
 
+  # GetPrice-only price server for Aperture's docs service (pricer/). With
+  # dynamicprice on, Aperture binds each token to its exact doc path, so one
+  # payment opens one doc, enforced by Aperture. No published port: only
+  # Aperture talks to it, over plaintext gRPC on the compose network.
+  pricer:
+    image: l402-agent-market/pricer:stretch1
+    build:
+      context: ./pricer
+      target: runtime
+    restart: unless-stopped
+    command: ["-listen", "0.0.0.0:10010"]
+    healthcheck:
+      # scratch image: the binary checks itself (GetPrice must return 25).
+      test: ["CMD", "/pricer", "-healthcheck", "127.0.0.1:10010"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   aperture:
     image: lightninglabs/aperture:v0.6.3@sha256:7413bdabe91615a359e0ab462b06802b8f0ca988b3c2528783774922d35a4082
     restart: unless-stopped
@@ -97,6 +115,16 @@ services:
         condition: service_healthy
       seller-api:
         condition: service_healthy
+      # Aperture's pricer client connects lazily: a request before the
+      # pricer is up would get HTTP 500, so wait for it to be healthy.
+      # restart: Aperture's gRPC client (grpc.NewClient, dns resolver) keeps
+      # the pricer's old IP and re-resolves at most every 30 s, so when
+      # compose recreates the pricer on a new IP, paid requests get 500 for
+      # up to 30 s (CI run 47305732815). Restarting Aperture with it
+      # resolves the name afresh.
+      pricer:
+        condition: service_healthy
+        restart: true
     volumes:
       - ./infra/aperture/aperture.yaml:/etc/aperture/aperture.yaml:ro
       # Only invoice.macaroon and tls.cert live in this volume. Never admin.macaroon.

@@ -5,7 +5,7 @@
 #   make demo    # one task end to end, prints the report
 #                #   (make demo BUDGET=30 shows the wallet's refusal)
 #   make down    # stop everything; regtest data is kept for the next `make up`
-#   make test    # unit tests in Docker (seller API, agent, page); no node, no key
+#   make test    # unit tests in Docker (pricer, seller API, agent, page); no node, no key
 #   make clean   # stop and delete all regtest data (a fresh chain next time)
 #
 # Needs Docker (with Compose v2), make, curl and python3. No Node, no
@@ -24,7 +24,7 @@ WEB_URL := http://127.0.0.1:8080
 
 setup: .env
 	$(COMPOSE) pull --quiet bitcoind lnd-seller lnd-buyer aperture buyer-tls
-	$(COMPOSE) build seller-api buyer-agent web
+	$(COMPOSE) build pricer seller-api buyer-agent web
 
 up: .env
 	infra/scripts/init-network.sh
@@ -45,7 +45,7 @@ down:
 
 test:
 	@set -eo pipefail; \
-	for svc in seller-api buyer-agent web; do \
+	for svc in pricer seller-api buyer-agent web; do \
 	  echo "==> $$svc"; \
 	  docker build -q --target test -t l402-agent-market/$$svc:test $$svc > /dev/null; \
 	  docker run --rm l402-agent-market/$$svc:test 2>&1 | tail -4; \

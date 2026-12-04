@@ -46,11 +46,14 @@ what it already has.
 One payment buys one doc. The SDK caches each token under the exact URL it
 paid for, so every new `/v1/docs/{doc_id}` URL gets a fresh 402 and a fresh
 25-sat payment. Fetching a doc already bought reuses the cached token for
-free. Aperture's static price binds a token to the service, not the path,
-so in phases 1–4 this is enforced by the client, not the server. Phase 2
-measured it: a token paid for doc A opens doc B (HTTP 200, no new payment). The phase 5 stretch
-`pricer/` (Aperture `dynamicprice`) binds each token to its exact doc path
-on the server side. Either way, one payment buys one doc. Details and
+free. In phases 1–4 Aperture used a static price, which binds a token to
+the service, not the path, so the rule was enforced by the client only:
+phase 2 measured that a token paid for doc A opened doc B (HTTP 200, no new
+payment). Since phase 5 stretch 1 it is enforced by Aperture: the docs
+service uses `dynamicprice` with `pricer/`, a `GetPrice`-only price server
+(25 sats per doc path), so each token names its exact doc path, and a doc A
+token gets a 402 at doc B (`check-phase2.sh` now asserts a new, settled
+payment for doc B). Either way, one payment buys one doc. Details and
 sources are in `docs/decisions.md`.
 
 ### Payment boundary in the buyer
@@ -93,7 +96,7 @@ listens on `127.0.0.1:8090`.
 | Knowledge API | Python, FastAPI, a small search index, no LLM |
 | Agent | Python, LangGraph, a Claude model through the Anthropic API; payments via `PaymentClient` |
 | Screen | React + TypeScript (Vite), live updates over server-sent events |
-| Stretch 1 | `pricer/`: a GetPrice-only `pricesrpc` server so Aperture binds each token to one doc path |
+| Price server | `pricer/`: a GetPrice-only `pricesrpc` server (Go, built inside Aperture v0.6.3) so Aperture binds each token to one doc path |
 | Stretch 2 | A small TypeScript MCP server exposing the paid API as one tool |
 
 ## Aperture settings that matter
@@ -105,6 +108,12 @@ listens on `127.0.0.1:8090`.
   per hour per client network, applies even when the key is omitted, and a
   demo run would hit it.
 - The paid service matches `^/v1/docs/.*$`. `/health` and `/v1/search` are free.
+- The paid service sets `dynamicprice.enabled: true` (`grpcaddress:
+  pricer:10010`, `insecure: true`), not `metered`. Its `price` key would be
+  ignored, so it is gone. The pricer must never answer 0, because Aperture
+  serves a 0-price request for free; it answers 25 for
+  `^/v1/docs/[A-Za-z0-9][A-Za-z0-9._-]*$` and a gRPC error (HTTP 500, no
+  invoice) for anything else.
 
 ## Checks match on payment hashes
 
@@ -119,8 +128,8 @@ l402-agent-market/
   README.md
   CLAUDE.md
   Makefile                 # make setup | up | demo | down | test | clean
-  .github/workflows/tests.yml  # CI: seller and agent unit tests (no node, no key)
-  docker-compose.yml       # bitcoind, lnd-seller, lnd-buyer, aperture, api, agent, web
+  .github/workflows/tests.yml  # CI: pricer, seller and agent unit tests; e2e in scripted mode
+  docker-compose.yml       # bitcoind, lnd-seller, lnd-buyer, pricer, aperture, api, agent, web
   .env.example
   infra/
     aperture/aperture.yaml
@@ -139,7 +148,7 @@ l402-agent-market/
     tests/
   web/                     # React + TypeScript screen; Dockerfile + nginx.conf serve it on :8080
                            # (/api proxied to the agent); npm run dev -> :5173 for development
-  pricer/                  # stretch 1: GetPrice-only pricesrpc server
+  pricer/                  # GetPrice-only pricesrpc server for Aperture (stretch 1)
   mcp-server/              # stretch 2: paid API as an MCP tool
   prompts/                 # one build prompt per phase
   docs/
