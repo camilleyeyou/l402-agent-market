@@ -8,13 +8,16 @@
 # golang:1.26.0-alpine). Digest checked with `docker buildx imagetools inspect`.
 FROM golang:1.26.0-alpine3.23@sha256:d4c4845f5d60c6a974c6000ce58ae079328d03ab7f721a0734277e69905473e5 AS src
 
-ARG APERTURE_TAG=v0.6.3
+# Pinned by commit, not by tag: a tag can be moved, a commit hash cannot.
+# This is the commit tag v0.6.3 points to (annotated tag object 560177e).
 ARG APERTURE_COMMIT=bebc5c368aa0f0204bcb10b7792e1d7a1f172b76
 
 ENV GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS=-mod=readonly
 
 RUN apk add --no-cache git \
- && git clone --depth 1 --branch "$APERTURE_TAG" https://github.com/lightninglabs/aperture /src \
+ && git init -q /src \
+ && git -C /src fetch -q --depth 1 https://github.com/lightninglabs/aperture "$APERTURE_COMMIT" \
+ && git -C /src checkout -q --detach FETCH_HEAD \
  && test "$(git -C /src rev-parse HEAD)" = "$APERTURE_COMMIT"
 
 WORKDIR /src

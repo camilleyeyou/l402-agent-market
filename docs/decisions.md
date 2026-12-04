@@ -614,9 +614,9 @@ every push rather than manual-only. The unit job stays on the pinned
 service uses `dynamicprice` with `pricer/`, a `GetPrice`-only gRPC server
 (25 sats for `^/v1/docs/[A-Za-z0-9][A-Za-z0-9._-]*$`). Rerun of the phase 2
 check: lnget sent the doc A token to doc B, Aperture logged
-`Authentication failed. Sending 402.` (twice per doc B request in every
-run, against once for a token-less first buy; consistent with "stale token
-refused, then a fresh challenge", not proven), and lnget paid
+`Authentication failed. Sending 402.` (twice per doc B request: lnget's
+own retry flow, explained in "Two 402s per lnget purchase" below), and
+lnget paid
 a new invoice: `l402_paid: true`, a new hash, `SETTLED` at 25 sats on
 lnd-seller. Before the pricer the same request got 200 with no payment.
 A control runs first: the doc A token sent back to doc A still gets 200
@@ -646,8 +646,10 @@ via `WEB_URL`), and `make test` passed (pricer 4, seller 31, agent 27, web 9).
 
 **Build: inside a checkout of Aperture v0.6.3.** Aperture's go.mod says
 `go 1.26.0` and has `replace` directives (a protobuf fork, an lndclient
-fork), which only apply in its own module. So `pricer/Dockerfile` clones the
-tag, checks the commit, copies `main.go` into `cmd/l402-pricer/` and builds
+fork), which only apply in its own module. So `pricer/Dockerfile` fetches
+Aperture by commit hash (`bebc5c3…`, the commit tag v0.6.3 points to; not
+the tag, which could be moved), checks `HEAD` equals it, copies `main.go`
+into `cmd/l402-pricer/` and builds
 there with `-mod=readonly`: Aperture's generated `pricesrpc` and every
 module checked against Aperture's own go.sum, with no go.sum of ours. Builder
 `golang:1.26.0-alpine3.23@sha256:d4c4845f…` (Aperture's Dockerfile uses
@@ -675,3 +677,37 @@ compares the host clock with Docker's) and adds these notes.
 Behaviour changes: a malformed doc path now gets 500 (no invoice) instead
 of 402, and `make setup` clones Aperture and builds the pricer (~3 min
 cold).
+
+**Two 402s per lnget purchase (explained 2026-12-04).** The cause is lnget
+v1.1.0, not Aperture or the pricer, and it happens with or without a
+cached token. Source read:
+- lnget `client/transport.go` `RoundTrip` (commit `c855f41`) sends the
+  request (with the cached token if it has one) and gets a 402. It throws
+  that challenge away, takes its per-domain lock, and sends the request
+  again with no credential "to get a fresh 402 challenge". It pays that
+  second invoice.
+- Aperture v0.6.3 `proxy/proxy.go`: each `Sending 402` line is one
+  `handlePaymentRequired` call. With MPP off (our config), that call mints
+  one L402, which is one `AddInvoice` on lnd-seller (`auth/authenticator.go`,
+  `challenger/lnd.go` `NewChallenge`).
+
+Measured on lnd-seller, matching new invoices by `add_index` and by hash:
+
+| Purchase | `Sending 402` | New invoices | Settled |
+|---|---|---|---|
+| lnget, no cached token, doc A | 2 | 2 | 1 |
+| lnget, doc A token sent to doc A | 0 | 0 | 0 |
+| lnget, doc A token, buys doc B | 2 | 2 | 1 |
+| buyer agent (L402 SDK), one task, 2 docs | 2 | 2 | 2 |
+
+In both lnget cases the earlier invoice stays `OPEN`, is never paid, and
+expires (lnd's default 86400 s). The later one is `SETTLED` at 25 sats.
+The agent's L402 SDK pays the invoice from the first 402, so it creates
+one invoice per doc, and the hashes match its `payment` events.
+
+So every purchase settles exactly one invoice. An lnget purchase creates
+two invoices and the agent creates one. The `challengeratelimit` counts
+challenges, so lnget uses two per purchase (1000/h leaves plenty of room).
+My earlier note saying a token-less buy logged a single 402 was wrong:
+it logs two. The check scripts already match payments by hash, so the
+unpaid invoices do not affect them.

@@ -160,10 +160,13 @@ paid_b=$(got reuse-b 'd.get("l402_paid")')
 hash_b=$(lnget tokens show "$LNGET_DOMAIN" --json 2>/dev/null | py 'd["payment_hash"]' 2>/dev/null)
 n402=$(docker compose logs --since "$since" aperture 2>/dev/null | grep -c 'Sending 402' || true)
 echo "        OBSERVED: doc A token sent to doc B -> new payment: $paid_b, final HTTP $status_b"
-# Informational only: a token-less request also logs a 402, and the window
-# compares the host clock with Docker's. The control above plus the new,
-# settled hash below are what prove the doc A token was refused.
-echo "        Aperture logged $n402 x 'Authentication failed. Sending 402.' during the doc B request"
+# Informational only: the window compares the host clock with Docker's.
+# Expect 2: lnget sends the doc A token (402), then re-asks with no token
+# for a fresh challenge (402) and pays that one, so each lnget purchase
+# creates 2 invoices and settles 1 (docs/decisions.md, stretch 1). The
+# control above plus the new, settled hash below are what prove the doc A
+# token was refused.
+echo "        Aperture logged $n402 x 'Authentication failed. Sending 402.' during the doc B request (expect 2)"
 check "doc B cost a new payment (l402_paid=$paid_b), then HTTP 200" [ "$paid_b" = True -a "$status_b" = 200 ]
 check "doc B's payment hash is new (${hash_b:-<none>})" \
   [ "$(printf '%s' "$hash_b" | grep -cE '^[0-9a-f]{64}$')" = 1 -a "$hash_b" != "$hash_a" ]
