@@ -108,8 +108,8 @@ change it), separate from the agent's. When a purchase would go over it,
 nothing paid. It uses the agent's credentials: lnd-buyer's CA and the
 pay-only macaroon from the `agent-creds` volume, mounted read-only.
 
-With the stack up (`make up`), build the image once, then add the server
-to Claude Code:
+With the stack up (`make up`; `make setup` already built the image, or
+build it yourself as below), add the server to Claude Code:
 
 ```sh
 docker build -t l402-agent-market/mcp-server:stretch2 mcp-server

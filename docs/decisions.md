@@ -748,8 +748,9 @@ lightninglabs/L402sdk, commit `ab4d23e`, run
 the same run and commit that published `l402sdk` 0.2.1 to PyPI. That is
 stronger than PyPI, which has no attestation. The tarball's sha512 matched
 the attestation subject and the registry `integrity`. The image runs
-`npm audit signatures` after `npm ci` ("1 package has a verified
-attestation"), so a swapped tarball fails the build. Only
+`npm audit signatures` after `npm ci` (in the image build: "137 packages
+have verified registry signatures", "38 packages have verified
+attestations", the SDK among them), so a swapped tarball fails the build. Only
 `@lightninglabs/l402` is used; `l402-ai` adds the Vercel AI SDK for nothing.
 0.2.1 is under two weeks old (2026-12-01); it is the release the Python
 side already vetted, so the date cutoff does not apply to it. The other
@@ -786,7 +787,10 @@ the `budget exceeded:` prefix and returns a refusal; `buy_note` reports it
 as `status: "budget_refused"`, `isError: false`.
 
 **Budget and scope.** Default 100 sats total, 50 per request, 10 max fee:
-four docs, the fifth refused. One server process = one Claude Code session
+four docs, the fifth refused (verified on regtest with the real SDK: the
+fourth buy brought the spend to exactly 100). Each budget variable must be
+>= 1: the SDK reads 0 as "no limit", so `MCP_BUDGET_TOTAL_SATS=0` would be an
+unlimited wallet, and the server refuses to start instead. One server process = one Claude Code session
 = one SDK client, so the budget and token cache are per session. The
 agent's money-safety rules carry over: only doc_ids from this session's
 `search_notes` that match the doc_id regex are bought, and after any error
@@ -796,3 +800,13 @@ the receipts that moved are returned with it.
 command is `docker run -i --rm --init` with no `-t`. `scripts/check-mcp.sh`
 takes the `claude mcp add` line from the README and runs exactly that
 command, so the documented command is the tested one.
+
+**Result (2026-12-04).** `make test`: mcp-server 21 tests (FakePaymentClient
+and an SDK stub; in-memory MCP client for the protocol), the other four
+services unchanged. `scripts/check-mcp.sh` passed twice against the live
+stack (each run pays anew): the README command over stdio listed both tools,
+search returned doc_id/title/summary, `buy_note` paid 25 sats and a re-buy
+reused the token, a 30-sat server refused the second doc as a normal result,
+and every hash was SUCCEEDED on lnd-buyer and SETTLED at 25 on lnd-seller.
+The `claude mcp add <name> -- <command>` form was checked against
+`claude mcp add --help`; a live Claude Code session was not scripted.
