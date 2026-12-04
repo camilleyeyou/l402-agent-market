@@ -662,6 +662,24 @@ the pricer is up would get a 500, not a startup failure. The binary has a
 the compose healthcheck, and Aperture depends on `pricer: service_healthy`.
 The healthcheck path is not logged, so the log shows only real requests.
 
+**Aperture restarts with the pricer (found 2026-12-04).** CI run
+[47305732815](https://github.com/camilleyeyou/l402-agent-market/actions/runs/47305732815)
+failed check-phase3: the agent's doc purchases got HTTP 500, and Aperture
+logged `dial tcp 172.18.0.6:10010: connect: connection refused`. The
+check's `docker compose up -d --build buyer-agent` had recreated the
+pricer on a new IP, but Aperture kept the old one. Aperture builds its
+client with `grpc.NewClient` (`pricer/grpcPricer.go`), which uses gRPC's
+`dns` resolver, and that resolver re-resolves a name at most every 30 s.
+Reproduced locally: after the pricer moved IP, Aperture answered 500 for
+about 24 s, then recovered. The fix is `depends_on: pricer: {condition:
+service_healthy, restart: true}` on Aperture. Measured: when compose
+recreates the pricer, it now stops Aperture, starts the new pricer (IP
+`.9` -> `.6` here), then starts Aperture, and the first doc request gets
+402. `restart: true` only applies when compose updates an existing pricer;
+if the pricer is missing and compose creates it, Aperture is left as it
+was. Earlier green runs did the same recreate, and their pricer most likely
+kept its IP.
+
 **Wiring.** `make setup` builds the pricer; `make test` and the CI unit
 matrix run its tests (compiled at build time, so running them needs no
 network). The agent is unchanged: it already bought one URL per doc.
