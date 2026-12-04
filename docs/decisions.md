@@ -614,8 +614,9 @@ every push rather than manual-only. The unit job stays on the pinned
 service uses `dynamicprice` with `pricer/`, a `GetPrice`-only gRPC server
 (25 sats for `^/v1/docs/[A-Za-z0-9][A-Za-z0-9._-]*$`). Rerun of the phase 2
 check: lnget sent the doc A token to doc B, Aperture logged
-`Authentication failed. Sending 402.` (twice per doc B request, in every
-run, both before the new payment; not investigated further), and lnget paid
+`Authentication failed. Sending 402.` (twice per doc B request in every
+run, against once for a token-less first buy; consistent with "stale token
+refused, then a fresh challenge", not proven), and lnget paid
 a new invoice: `l402_paid: true`, a new hash, `SETTLED` at 25 sats on
 lnd-seller. Before the pricer the same request got 200 with no payment.
 A control runs first: the doc A token sent back to doc A still gets 200
@@ -662,3 +663,15 @@ The healthcheck path is not logged, so the log shows only real requests.
 **Wiring.** `make setup` builds the pricer; `make test` and the CI unit
 matrix run its tests (compiled at build time, so running them needs no
 network). The agent is unchanged: it already bought one URL per doc.
+
+**CI.** Run [47272791075](https://github.com/camilleyeyou/l402-agent-market/actions/runs/47272791075)
+on branch `stretch1-pricer` (commit `cf75c18`): unit jobs for pricer,
+seller-api and buyer-agent, and e2e on a fresh runner (6 min 38 s), all
+green. The e2e log shows the new section 4 on fresh volumes: the doc A
+control passed and doc B paid a new hash, `SETTLED` at 25 sats. The
+follow-up commit only turns the `Sending 402` log count into an
+informational line (a token-less request also logs one, and the window
+compares the host clock with Docker's) and adds these notes.
+Behaviour changes: a malformed doc path now gets 500 (no invoice) instead
+of 402, and `make setup` clones Aperture and builds the pricer (~3 min
+cold).
