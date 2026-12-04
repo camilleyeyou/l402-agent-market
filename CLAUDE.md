@@ -16,6 +16,10 @@ Runs only on regtest. No real funds, ever.
   imports as `l402`); never `pip install l402`, an unrelated package.
   Payments go through our PaymentClient interface (real + fake).
 - web/: React + TypeScript page showing steps, payments, budget
+- mcp-server/ (phase 5 stretch 2): TypeScript MCP server over stdio,
+  search_notes + buy_note, paying with the npm L402 SDK
+  (`@lightninglabs/l402`, WASM, LND REST) and the agent's pay-only creds.
+  Its own budget (default 100 sats); a refusal is a normal tool result.
 - pricer/ (phase 5 stretch 1): GetPrice-only pricesrpc server for Aperture;
   with dynamicprice it makes one payment = one doc enforced by Aperture
 

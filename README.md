@@ -97,6 +97,34 @@ rules. `AGENT_MODE=llm` without a key stops the agent at startup with a
 clear message. `/health` and each task's first event report the mode. After
 editing `.env`, run `make up` again.
 
+### Use it from Claude Code (MCP)
+
+`mcp-server/` is a small MCP server over stdio with two tools:
+`search_notes` (free: doc_id, title, one-line summary) and `buy_note` (pays
+25 sats through the L402 SDK and returns the note). It has its own budget,
+100 sats by default (`-e MCP_BUDGET_TOTAL_SATS=…` after `docker run` to
+change it), separate from the agent's. When a purchase would go over it,
+`buy_note` returns `status: "budget_refused"` and says so: a normal result,
+nothing paid. It uses the agent's credentials: lnd-buyer's CA and the
+pay-only macaroon from the `agent-creds` volume, mounted read-only.
+
+With the stack up (`make up`), build the image once, then add the server
+to Claude Code:
+
+```sh
+docker build -t l402-agent-market/mcp-server:stretch2 mcp-server
+```
+
+```sh
+claude mcp add l402-notes -- docker run -i --rm --init --network l402-agent-market_default -v l402-agent-market_agent-creds:/agent-creds:ro l402-agent-market/mcp-server:stretch2
+```
+
+Then ask Claude Code something like "search the notes for macaroon caveats
+and buy the best one". Each Claude Code session starts a fresh server, so
+the budget and the token cache last for that session. `-i` is required and
+`-t` must not be used (stdout carries the protocol).
+`scripts/check-mcp.sh` runs exactly that command.
+
 ### Developing the page (optional)
 
 The only step that needs Node (>= 22.18):
@@ -195,6 +223,7 @@ scripts/check-phase2.sh                          # ten questions buy ten docs; a
 AGENT_MODE=scripted scripts/check-phase3.sh      # the agent buys, is refused at 30 sats, reports
 AGENT_MODE=llm scripts/check-phase3.sh           # the same with Claude (needs the key)
 WEB_URL=http://127.0.0.1:8080 scripts/check-phase4.sh   # live events via the page; ledger vs lnd-seller
+scripts/check-mcp.sh                             # the MCP server over stdio: search, buy, refusal at 30 sats, settled
 ```
 
 `scripts/check-phase4.sh` without `WEB_URL` builds the page on the host and
@@ -216,14 +245,16 @@ serves it with Vite instead (needs Node).
   so restarting the agent forgets them (the page then says "Task lost").
 - **Tokens live in memory, per task.** A new task pays again for a note an
   earlier task bought.
-- **Alpha SDK:** `l402sdk` 0.2.1, pinned with hashes.
+- **Alpha SDK:** `l402sdk` 0.2.1 (Python, pinned with hashes) and
+  `@lightninglabs/l402` 0.2.1 (npm, WASM, lockfile integrity plus SLSA
+  provenance checked at build).
 
 ## What I would build next
 
-1. An MCP server with one tool, `ask_knowledge_api`, so any MCP client
-   (Claude Code, for one) can buy notes with its own small budget.
-2. Price tiers per note (the pricer is where they would go) and a persistent token store, so a bought note
+1. Price tiers per note (the pricer is where they would go) and a persistent token store, so a bought note
    stays bought across tasks.
+2. The MCP server as a remote (HTTP) server with one shared, persistent
+   budget, instead of one per Claude Code session.
 
 ## Repository
 
@@ -233,7 +264,8 @@ pricer/        GetPrice-only price server for Aperture (Go, built inside Apertur
 seller-api/    the Knowledge API and its notes (seller-api/data/)
 buyer-agent/   the agent: graph, brains (Claude, scripted), payment client, HTTP API
 web/           the page (Vite + React + TS), its Dockerfile and nginx.conf
-scripts/       check-phase1..4.sh, demo.sh
+mcp-server/    MCP server (TypeScript, stdio): search_notes, buy_note via the L402 SDK
+scripts/       check-phase1..4.sh, check-mcp.sh, demo.sh
 docs/          architecture, decisions (with sources), a real 402 capture
 prompts/       the build prompt for each phase
 ```

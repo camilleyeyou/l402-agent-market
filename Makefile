@@ -25,6 +25,7 @@ WEB_URL := http://127.0.0.1:8080
 setup: .env
 	$(COMPOSE) pull --quiet bitcoind lnd-seller lnd-buyer aperture buyer-tls
 	$(COMPOSE) build pricer seller-api buyer-agent web
+	docker build -q -t l402-agent-market/mcp-server:stretch2 mcp-server
 
 up: .env
 	infra/scripts/init-network.sh
@@ -45,7 +46,7 @@ down:
 
 test:
 	@set -eo pipefail; \
-	for svc in pricer seller-api buyer-agent web; do \
+	for svc in pricer seller-api buyer-agent web mcp-server; do \
 	  echo "==> $$svc"; \
 	  docker build -q --target test -t l402-agent-market/$$svc:test $$svc > /dev/null; \
 	  docker run --rm l402-agent-market/$$svc:test 2>&1 | tail -4; \
