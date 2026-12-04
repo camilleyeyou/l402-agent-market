@@ -28,7 +28,8 @@ Video: _(link to come)_
             │  lnd-buyer ◄──── pays the invoice ──────── aperture :8081                │
             │     ║                                      Lightning Labs' L402 proxy    │
             │     ║ payment channel                        │ checks the token,         │
-            │     ║ (1,000,000 sat)                        ▼ then forwards             │
+            │     ║ (1,000,000 sat)       pricer ◄─ GetPrice │ (25 sat per doc path)   │
+            │     ║                                        ▼ then forwards             │
             │  lnd-seller ── issues invoices ──►   seller-api: search over notes,     │
             │     │                                no LLM, knows nothing of money      │
             │  bitcoind (regtest)                                                      │
@@ -41,6 +42,9 @@ Video: _(link to come)_
 - **aperture**: Lightning Labs' paywall proxy. It answers the docs path
   with `402 Payment Required` and a 25-sat invoice from lnd-seller, and lets
   the request through once it is paid.
+- **pricer** (`pricer/`): a tiny gRPC server that answers Aperture's
+  `GetPrice` (25 sats for each `/v1/docs/{doc_id}`) and nothing else. With
+  it, Aperture binds every token to the one doc it paid for.
 - **buyer-agent** (`buyer-agent/`): a LangGraph agent that plans searches,
   decides what to buy, pays through the Lightning Labs L402 SDK from
   lnd-buyer, and writes the answer from the notes it bought. It streams
@@ -127,8 +131,9 @@ cd web && npm ci && npm run dev   # http://127.0.0.1:5173, hot reload, same /api
 4. The L402 SDK checks the budget. If the price fits, it pays the invoice
    from lnd-buyer and gets the preimage, the proof of payment.
 5. It sends the request again with `Authorization: L402 <macaroon>:<preimage>`.
-6. Aperture checks the token and forwards the request; the seller returns
-   the note (title, body, source).
+6. Aperture checks the token, which names the exact doc path it was bought
+   for, and forwards the request; the seller returns the note (title, body,
+   source). The same token sent to any other doc gets a new 402.
 7. The agent records the payment with its full payment hash, and the page
    adds a ledger row. `scripts/check-phase4.sh` looks up every row's hash on
    lnd-seller and expects a `SETTLED` invoice of the same amount.
@@ -148,12 +153,16 @@ The reasons and sources for each are in [docs/decisions.md](docs/decisions.md).
   A prompt cannot talk the agent past a limit it never enforced. That is
   also why a 30-sat run shows a refusal rather than a polite skip. Each
   task gets a fresh SDK client, so spend never carries over between tasks.
-- **How pay-per-doc is enforced.** Each note has its own URL and the SDK
-  caches tokens per exact URL, so every new note costs a fresh 25-sat
-  payment, and re-reading a bought note is free. With Aperture's static
-  price, a token is bound to the service, not the path: phase 2 measured
-  that a token paid for doc A also opens doc B. So one payment = one doc is
-  enforced by the client, not the server (see Limits).
+- **Pay-per-doc is enforced by Aperture.** Each note has its own URL.
+  Aperture's docs service uses `dynamicprice` with a `GetPrice`-only price
+  server (`pricer/`, 25 sats per doc), so Aperture names each token's
+  resource after the exact doc path and a token paid for doc A gets a 402
+  at doc B. `scripts/check-phase2.sh` proves it: the doc A token still opens
+  doc A, and doc B costs a new payment, settled on lnd-seller and matched by
+  hash. Re-reading a bought note is free (the SDK caches tokens per URL).
+  With the static price used before, a token opened every doc, so the rule
+  was only enforced by the client. Not `metered`: that mode needs a full
+  price server and a `"model"` field in each request body.
 - **What the agent sees before buying:** the title and a one-line summary
   written for each note to say what it covers without giving it away (a
   test checks that no five consecutive body words appear in a summary), plus
@@ -182,7 +191,7 @@ Payments are always matched by payment hash, never by counts:
 
 ```sh
 scripts/check-phase1.sh                          # the paywall: 402, pay with lnget, settled
-scripts/check-phase2.sh                          # ten questions buy ten docs; token reuse
+scripts/check-phase2.sh                          # ten questions buy ten docs; a doc A token pays again at doc B
 AGENT_MODE=scripted scripts/check-phase3.sh      # the agent buys, is refused at 30 sats, reports
 AGENT_MODE=llm scripts/check-phase3.sh           # the same with Claude (needs the key)
 WEB_URL=http://127.0.0.1:8080 scripts/check-phase4.sh   # live events via the page; ledger vs lnd-seller
@@ -195,9 +204,12 @@ serves it with Vite instead (needs Node).
 
 - **Regtest only.** A private chain with two nodes and one channel. Nothing
   here is set up for real funds.
-- **Pay-per-doc is enforced by the client only.** With the static price, a
-  token paid for one note also opens the others if someone copies it by
-  hand. Our agent never does, but the server does not prevent it.
+- **One payment = one doc is enforced by Aperture**, through the pricer
+  (`dynamicprice`). A token is good for its one doc until it times out
+  (`timeout: 3600`), so re-reading a bought note within the hour is free.
+  The pricer talks to Aperture over plaintext gRPC on the compose network,
+  which is fine on regtest but would need TLS (`dynamicprice.tlscertpath`)
+  anywhere else.
 - **A small document set:** 14 short original notes, with keyword (BM25)
   search.
 - **A single buyer:** one agent and one wallet. Tasks are kept in memory,
@@ -208,18 +220,16 @@ serves it with Vite instead (needs Node).
 
 ## What I would build next
 
-1. A price server for Aperture (`dynamicprice`, `GetPrice` only) so each
-   token is bound to its exact doc path, making one payment = one doc a
-   server rule.
-2. An MCP server with one tool, `ask_knowledge_api`, so any MCP client
+1. An MCP server with one tool, `ask_knowledge_api`, so any MCP client
    (Claude Code, for one) can buy notes with its own small budget.
-3. Price tiers per note and a persistent token store, so a bought note
+2. Price tiers per note (the pricer is where they would go) and a persistent token store, so a bought note
    stays bought across tasks.
 
 ## Repository
 
 ```text
 infra/         lnd configs, Aperture config, lnget, init-network.sh
+pricer/        GetPrice-only price server for Aperture (Go, built inside Aperture v0.6.3)
 seller-api/    the Knowledge API and its notes (seller-api/data/)
 buyer-agent/   the agent: graph, brains (Claude, scripted), payment client, HTTP API
 web/           the page (Vite + React + TS), its Dockerfile and nginx.conf

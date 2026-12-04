@@ -16,7 +16,8 @@ Runs only on regtest. No real funds, ever.
   imports as `l402`); never `pip install l402`, an unrelated package.
   Payments go through our PaymentClient interface (real + fake).
 - web/: React + TypeScript page showing steps, payments, budget
-- pricer/ (phase 5 stretch): GetPrice-only pricesrpc server for Aperture
+- pricer/ (phase 5 stretch 1): GetPrice-only pricesrpc server for Aperture;
+  with dynamicprice it makes one payment = one doc enforced by Aperture
 
 ## Rules
 - Payment pieces are Lightning Labs tools: Aperture, L402 SDK, lnget.

@@ -31,13 +31,30 @@ challengeratelimit:
 
 services:
   # Paid: one full note per payment, 25 sats. Matched first.
+  # The price comes from the pricer (pricer/, GetPrice only), not a static
+  # `price` key, which v0.6.3 ignores when dynamicprice.enabled is true.
+  # Dynamic pricing makes Aperture name each token's resource "docs" + the
+  # request path (proxy/service.go ResourceName), so a token bought for one
+  # doc gets a 402 on any other doc: one payment = one doc, enforced by
+  # Aperture. Not `metered`: that needs a full pricesrpc server and a
+  # "model" key in the request body (docs/decisions.md §3).
+  # The pricer never answers 0 (Aperture would serve the request free); an
+  # unknown path gets a gRPC error, which Aperture returns as HTTP 500.
   - name: "docs"
     hostregexp: '.*'
     pathregexp: '^/v1/docs/.*$'
     address: "seller-api:8000"
     protocol: http
-    price: 25
+    # The timeout caveat is written under the token's own (per-path) name
+    # for dynamic-price services (services.go ServiceTimeouts at v0.6.3).
     timeout: 3600
+    dynamicprice:
+      enabled: true
+      grpcaddress: "pricer:10010"
+      # Plaintext gRPC inside the compose network (regtest only). With
+      # insecure: true, v0.6.3 dials without TLS and reads no tlscertpath
+      # (pricer/grpcPricer.go NewGRPCPricer).
+      insecure: true
 
   # Free: health and search.
   - name: "free"

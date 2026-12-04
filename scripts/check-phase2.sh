@@ -10,9 +10,13 @@
 #      purchase pays) and comes back as a full note: title, body, source.
 #   3. The ten payment hashes are distinct, each SUCCEEDED on lnd-buyer and
 #      SETTLED at 25 sats on lnd-seller. Matched by hash, never by counts.
-#   4. Token reuse: a token paid for doc A is sent to doc B. Expected with a
-#      static price: 200 (Aperture binds the token to the service, not the
-#      path). The observed status is printed and asserted.
+#   4. Token reuse: a token paid for doc A is sent to doc B. With the
+#      pricer (dynamicprice), Aperture binds each token to its exact doc
+#      path, so the doc A token gets a 402 at doc B and lnget pays a new
+#      invoice. Asserted: doc A's token still opens doc A (control, so a
+#      broken verifier cannot pass as "enforced"), then doc B costs a new,
+#      distinct payment, SETTLED at 25 sats on lnd-seller, matched by hash.
+#      Before the pricer (static price) the same request got 200 for free.
 #
 # Step 4 uses lnget, not curl. The phase prompt asked to read the macaroon
 # and preimage from `lnget tokens show`, but lnget v1.1.0 prints only
@@ -124,7 +128,7 @@ while IFS= read -r hash; do
     [ "$buyer" = "[('SUCCEEDED', '$PRICE')]" -a "$inv" = "('SETTLED', '$PRICE', '$PRICE')" ]
 done < "$TMP/hashes.txt"
 
-section "4. Token reuse: does a doc A token open doc B?"
+section "4. Token reuse: a doc A token must not open doc B (enforced by Aperture)"
 doc_a=$(sed -n 1p "$TMP/picked.txt"); doc_b=$(sed -n 2p "$TMP/picked.txt")
 echo "        doc A = $doc_a, doc B = $doc_b"
 code=$(curl -s -o /dev/null -w '%{http_code}' "$HOST_URL/v1/docs/$doc_b")
@@ -135,16 +139,34 @@ check "paid for doc A with lnget (hash ${hash_a:-<none>})" \
   [ "$rc" = 0 -a "$(got reuse-a 'd.get("l402_paid")')" = True -a -n "$hash_a" ]
 inv=$(lnc lnd-seller lookupinvoice "$hash_a" 2>/dev/null | py "(d['state'], d['value'])")
 check "doc A payment SETTLED at $PRICE sats on lnd-seller ($inv)" [ "$inv" = "('SETTLED', '$PRICE')" ]
-# lnget now holds only the doc A token and sends it to doc B.
+# Control: lnget sends its cached doc A token back to doc A. It must still
+# work (200, no new payment, same token), or "doc B pays again" below could
+# just mean every token is rejected.
+lnget --max-cost 100 --json --print-body -o reuse-a2.json "$NET_URL/v1/docs/$doc_a" \
+  > "$TMP/reuse-a2.json" 2> "$TMP/reuse-a2.err"
+hash_a2=$(lnget tokens show "$LNGET_DOMAIN" --json 2>/dev/null | py 'd["payment_hash"]' 2>/dev/null)
+echo "        control: doc A token sent to doc A -> HTTP $(got reuse-a2 'd.get("status_code")'), new payment: $(got reuse-a2 'd.get("l402_paid")')"
+check "control: doc A with its own token -> 200, no new payment, same token" \
+  [ "$(got reuse-a2 'd.get("status_code")')" = 200 -a "$(got reuse-a2 'd.get("l402_paid")')" = False \
+    -a "$hash_a2" = "$hash_a" ]
+# lnget holds only the doc A token and sends it to doc B. Aperture rejects it
+# with a 402 (the token names "docs/v1/docs/<doc A>"), and lnget then pays
+# the new invoice (client/transport.go), so the 402 shows up as a payment.
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 lnget --max-cost 100 --json --print-body -o reuse-b.json "$NET_URL/v1/docs/$doc_b" \
   > "$TMP/reuse-b.json" 2> "$TMP/reuse-b.err"
 status_b=$(got reuse-b 'd.get("status_code")')
 paid_b=$(got reuse-b 'd.get("l402_paid")')
-hash_after=$(lnget tokens show "$LNGET_DOMAIN" --json 2>/dev/null | py 'd["payment_hash"]' 2>/dev/null)
-echo "        OBSERVED: doc A token sent to doc B -> HTTP $status_b, new payment: $paid_b"
-check "doc B with the doc A token -> 200 (expected with a static price)" [ "$status_b" = 200 ]
-check "no new payment for doc B (l402_paid=$paid_b)" [ "$paid_b" = False ]
-check "lnget's token is still doc A's (hash unchanged)" [ -n "$hash_after" -a "$hash_after" = "$hash_a" ]
+hash_b=$(lnget tokens show "$LNGET_DOMAIN" --json 2>/dev/null | py 'd["payment_hash"]' 2>/dev/null)
+n402=$(docker compose logs --since "$since" aperture 2>/dev/null | grep -c 'Sending 402' || true)
+echo "        OBSERVED: doc A token sent to doc B -> new payment: $paid_b, final HTTP $status_b"
+echo "        Aperture logged $n402 x 'Authentication failed. Sending 402.' during the doc B request"
+check "Aperture answered the doc A token at doc B with a 402 (logged $n402)" [ "${n402:-0}" -ge 1 ]
+check "doc B cost a new payment (l402_paid=$paid_b), then HTTP 200" [ "$paid_b" = True -a "$status_b" = 200 ]
+check "doc B's payment hash is new (${hash_b:-<none>})" \
+  [ "$(printf '%s' "$hash_b" | grep -cE '^[0-9a-f]{64}$')" = 1 -a "$hash_b" != "$hash_a" ]
+inv=$(lnc lnd-seller lookupinvoice "$hash_b" 2>/dev/null | py "(d['state'], d['value'], d['amt_paid_sat'])")
+check "doc B payment SETTLED at $PRICE sats on lnd-seller ($inv)" [ "$inv" = "('SETTLED', '$PRICE', '$PRICE')" ]
 check "the response is doc B's full note" \
   [ "$(got reuse-b 'json.loads(d["body"])["doc_id"]')" = "$doc_b" ]
 
