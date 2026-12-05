@@ -810,3 +810,7 @@ reused the token, a 30-sat server refused the second doc as a normal result,
 and every hash was SUCCEEDED on lnd-buyer and SETTLED at 25 on lnd-seller.
 The `claude mcp add <name> -- <command>` form was checked against
 `claude mcp add --help`; a live Claude Code session was not scripted.
+CI run [47433619826](https://github.com/camilleyeyou/l402-agent-market/actions/runs/47433619826)
+(commit c36c886) was green, check-mcp included. Before merge the server was
+tried by hand in a live Claude Code session, and the image tag was renamed
+from `:stretch2` to a neutral `:local`.

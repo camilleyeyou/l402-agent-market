@@ -22,7 +22,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 PRICE=25
-IMAGE=l402-agent-market/mcp-server:stretch2
+IMAGE=l402-agent-market/mcp-server:local
 TMP="$(mktemp -d)"
 trap 'rm -r "$TMP"' EXIT
 

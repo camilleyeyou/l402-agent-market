@@ -112,11 +112,11 @@ With the stack up (`make up`; `make setup` already built the image, or
 build it yourself as below), add the server to Claude Code:
 
 ```sh
-docker build -t l402-agent-market/mcp-server:stretch2 mcp-server
+docker build -t l402-agent-market/mcp-server:local mcp-server
 ```
 
 ```sh
-claude mcp add l402-notes -- docker run -i --rm --init --network l402-agent-market_default -v l402-agent-market_agent-creds:/agent-creds:ro l402-agent-market/mcp-server:stretch2
+claude mcp add l402-notes -- docker run -i --rm --init --network l402-agent-market_default -v l402-agent-market_agent-creds:/agent-creds:ro l402-agent-market/mcp-server:local
 ```
 
 Then ask Claude Code something like "search the notes for macaroon caveats

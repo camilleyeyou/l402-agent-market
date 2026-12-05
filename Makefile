@@ -25,7 +25,7 @@ WEB_URL := http://127.0.0.1:8080
 setup: .env
 	$(COMPOSE) pull --quiet bitcoind lnd-seller lnd-buyer aperture buyer-tls
 	$(COMPOSE) build pricer seller-api buyer-agent web
-	docker build -q -t l402-agent-market/mcp-server:stretch2 mcp-server
+	docker build -q -t l402-agent-market/mcp-server:local mcp-server
 
 up: .env
 	infra/scripts/init-network.sh
