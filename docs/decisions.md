@@ -729,3 +729,88 @@ challenges, so lnget uses two per purchase (1000/h leaves plenty of room).
 My earlier note saying a token-less buy logged a single 402 was wrong:
 it logs two. The check scripts already match payments by hash, so the
 unpaid invoices do not affect them.
+
+## Phase 5 stretch 2: the MCP server (2026-12-04)
+
+`mcp-server/`: TypeScript, stdio, two tools, `search_notes` (free) and
+`buy_note` (25 sats through the L402 SDK). The prompt suggested one tool,
+`ask_knowledge_api`; it was split in two so the model sees the price and
+chooses what to buy, as the agent does.
+
+**npm package and provenance (checked 2026-12-04).** The SDK's npm names
+are scoped: `@lightninglabs/l402` (the WASM build of the Rust client) and
+`@lightninglabs/l402-ai` (Vercel AI SDK tools on top of it). Unscoped
+`l402sdk`, `l402-ai` and `@lightninglabs/l402sdk` do not exist on npm.
+Both 0.2.1 releases carry Sigstore-signed npm provenance: a SLSA v1
+statement naming `.github/workflows/ci.yml` on `refs/heads/main` of
+lightninglabs/L402sdk, commit `ab4d23e`, run
+[46647988984](https://github.com/lightninglabs/L402sdk/actions/runs/46647988984),
+the same run and commit that published `l402sdk` 0.2.1 to PyPI. That is
+stronger than PyPI, which has no attestation. The tarball's sha512 matched
+the attestation subject and the registry `integrity`. The image runs
+`npm audit signatures` after `npm ci` (in the image build: "137 packages
+have verified registry signatures", "38 packages have verified
+attestations", the SDK among them), so a swapped tarball fails the build. Only
+`@lightninglabs/l402` is used; `l402-ai` adds the Vercel AI SDK for nothing.
+0.2.1 is under two weeks old (2026-12-01); it is the release the Python
+side already vetted, so the date cutoff does not apply to it. The other
+direct pins (`@modelcontextprotocol/sdk` 1.32.2, `zod` 4.6.7, and the web
+package's typescript, vitest and @types/node) predate 2026-11-20.
+
+**The WASM client speaks LND REST, not gRPC.** `WasmL402Client.withLndRest(url,
+macaroonHex, WasmBudgetConfig(perRequest, hourly, daily, total), maxFee)`
+([client.rs](https://github.com/lightninglabs/L402sdk/blob/ab4d23e958aa6699b17271bb4d6f1bba42d70c05/crates/l402-wasm/src/client.rs)).
+Payments go to `/v2/router/send` (needs `offchain:write`), so the agent's
+baked pay-only macaroon works unchanged, hex-encoded. lnd-buyer already
+listens on REST `:8080` with `lnd-buyer` in its cert. reqwest compiles to
+`fetch`, which in Node trusts extra CAs only through
+`NODE_EXTRA_CA_CERTS`, read at process start, so the image sets it to
+`/agent-creds/ca.pem`. Same creds as the agent: `agent-creds` mounted
+read-only, the process runs as `nobody`.
+
+**The npm build is a wasm-pack `bundler` target.** `l402_wasm.js` does
+`import * as wasm from "./l402_wasm_bg.wasm"` and has no `init`/`initSync`,
+unlike the README quick start (`import init from 'l402-wasm'; await init()`)
+and the SDK's own Node tests (which build `--target web`). Node 24.13.0
+loads it with a plain `import`, plus an ExperimentalWarning on stderr that the
+entrypoint silences. The server imports the SDK inside
+`RealPaymentClient.connect()`, so unit tests never load the WASM.
+
+**All u64s are `bigint`** (budget, fees, receipts, `totalSpent()`); the client
+converts with `Number()` before JSON.
+
+**Budget refusal text.** WASM throws `Error(format!("{e}"))`, so a refusal
+is `budget exceeded: invoice and reserved spending exceed budget` (captured
+on regtest with a 30-sat total). The Python binding wraps the same Display
+text as `BudgetExceeded: budget exceeded: …`. `RealPaymentClient` matches
+the `budget exceeded:` prefix and returns a refusal; `buy_note` reports it
+as `status: "budget_refused"`, `isError: false`.
+
+**Budget and scope.** Default 100 sats total, 50 per request, 10 max fee:
+four docs, the fifth refused (verified on regtest with the real SDK: the
+fourth buy brought the spend to exactly 100). Each budget variable must be
+>= 1: the SDK reads 0 as "no limit", so `MCP_BUDGET_TOTAL_SATS=0` would be an
+unlimited wallet, and the server refuses to start instead. One server process = one Claude Code session
+= one SDK client, so the budget and token cache are per session. The
+agent's money-safety rules carry over: only doc_ids from this session's
+`search_notes` that match the doc_id regex are bought, and after any error
+the receipts that moved are returned with it.
+
+**Stdio.** stdout is JSON-RPC only; logs go to stderr. The documented
+command is `docker run -i --rm --init` with no `-t`. `scripts/check-mcp.sh`
+takes the `claude mcp add` line from the README and runs exactly that
+command, so the documented command is the tested one.
+
+**Result (2026-12-04).** `make test`: mcp-server 21 tests (FakePaymentClient
+and an SDK stub; in-memory MCP client for the protocol), the other four
+services unchanged. `scripts/check-mcp.sh` passed twice against the live
+stack (each run pays anew): the README command over stdio listed both tools,
+search returned doc_id/title/summary, `buy_note` paid 25 sats and a re-buy
+reused the token, a 30-sat server refused the second doc as a normal result,
+and every hash was SUCCEEDED on lnd-buyer and SETTLED at 25 on lnd-seller.
+The `claude mcp add <name> -- <command>` form was checked against
+`claude mcp add --help`; a live Claude Code session was not scripted.
+CI run [47433619826](https://github.com/camilleyeyou/l402-agent-market/actions/runs/47433619826)
+(commit c36c886) was green, check-mcp included. Before merge the server was
+tried by hand in a live Claude Code session, and the image tag was renamed
+from `:stretch2` to a neutral `:local`.

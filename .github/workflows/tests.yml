@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [pricer, seller-api, buyer-agent]
+        service: [pricer, seller-api, buyer-agent, mcp-server]
     steps:
       # actions/checkout v7.0.1, pinned by commit.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -58,6 +58,8 @@ jobs:
         run: scripts/check-phase3.sh
       - name: check-phase4 (the containerised page)
         run: WEB_URL=http://127.0.0.1:8080 scripts/check-phase4.sh
+      - name: check-mcp (MCP server over stdio, real payments)
+        run: scripts/check-mcp.sh
       - name: Logs on failure
         if: failure()
         run: |

@@ -128,7 +128,7 @@ l402-agent-market/
   README.md
   CLAUDE.md
   Makefile                 # make setup | up | demo | down | test | clean
-  .github/workflows/tests.yml  # CI: pricer, seller and agent unit tests; e2e in scripted mode
+  .github/workflows/tests.yml  # CI: pricer, seller, agent and MCP unit tests; e2e in scripted mode (+ check-mcp)
   docker-compose.yml       # bitcoind, lnd-seller, lnd-buyer, pricer, aperture, api, agent, web
   .env.example
   infra/
@@ -149,7 +149,7 @@ l402-agent-market/
   web/                     # React + TypeScript screen; Dockerfile + nginx.conf serve it on :8080
                            # (/api proxied to the agent); npm run dev -> :5173 for development
   pricer/                  # GetPrice-only pricesrpc server for Aperture (stretch 1)
-  mcp-server/              # stretch 2: paid API as an MCP tool
+  mcp-server/              # stretch 2: MCP server (stdio): search_notes, buy_note via the npm L402 SDK
   prompts/                 # one build prompt per phase
   docs/
     architecture.md
