@@ -15,7 +15,9 @@ Runs only on regtest. No real funds, ever.
   `l402sdk` from the hash-pinned buyer-agent/requirements-l402.txt (it
   imports as `l402`); never `pip install l402`, an unrelated package.
   Payments go through our PaymentClient interface (real + fake).
-- web/: React + TypeScript page showing steps, payments, budget
+- web/: React + TypeScript page showing steps, payments, budget; a
+  backend-free replay mode (VITE_REPLAY=1) plays recorded runs from
+  web/public/replays/ through the same panels
 - mcp-server/ (phase 5 stretch 2): TypeScript MCP server over stdio,
   search_notes + buy_note, paying with the npm L402 SDK
   (`@lightninglabs/l402`, WASM, LND REST) and the agent's pay-only creds.

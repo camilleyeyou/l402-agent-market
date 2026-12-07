@@ -1,0 +1,379 @@
+{
+ "format": "l402-agent-market/replay@1",
+ "recorded_at": "2026-12-07T14:40:50+00:00",
+ "network": "regtest",
+ "question": "How does an L402 paywall challenge a client with HTTP 402, and how does the preimage prove that the invoice was paid?",
+ "budget_total_sats": 30,
+ "mode": "llm",
+ "model": "claude-sonnet-5-5",
+ "settled_on_seller": [
+  {
+   "payment_hash": "f18968a0f0484b78b075e9db1752aeca8f14b455f3b6be5a7030d9b78b5a30a1",
+   "seller_state": "SETTLED",
+   "amt_paid_sat": 25
+  }
+ ],
+ "events": [
+  {
+   "seq": 1,
+   "ts": 1796654440.955,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "task_started",
+   "question": "How does an L402 paywall challenge a client with HTTP 402, and how does the preimage prove that the invoice was paid?",
+   "mode": "llm",
+   "model": "claude-sonnet-5-5",
+   "budget": {
+    "per_request_max_sats": 50,
+    "total_max_sats": 30
+   }
+  },
+  {
+   "seq": 2,
+   "ts": 1796654440.964,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "budget",
+   "spent_sats": 0,
+   "remaining_sats": 30,
+   "total_max_sats": 30,
+   "per_request_max_sats": 50
+  },
+  {
+   "seq": 3,
+   "ts": 1796654441.001,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "step",
+   "node": "plan",
+   "phase": "start"
+  },
+  {
+   "seq": 4,
+   "ts": 1796654442.784,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "plan",
+   "queries": [
+    "L402 HTTP 402 challenge WWW-Authenticate macaroon invoice",
+    "Lightning preimage proof of payment payment hash"
+   ]
+  },
+  {
+   "seq": 5,
+   "ts": 1796654442.784,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "step",
+   "node": "plan",
+   "phase": "end"
+  },
+  {
+   "seq": 6,
+   "ts": 1796654442.785,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "step",
+   "node": "search",
+   "phase": "start"
+  },
+  {
+   "seq": 7,
+   "ts": 1796654442.792,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "search",
+   "query": "L402 HTTP 402 challenge WWW-Authenticate macaroon invoice",
+   "results": [
+    {
+     "doc_id": "http-402-and-l402",
+     "title": "HTTP 402 and the L402 protocol",
+     "preview": "The four-step flow that turns HTTP 402 into a way to pay for an API.",
+     "score": 22.741
+    },
+    {
+     "doc_id": "macaroons",
+     "title": "Macaroons",
+     "preview": "Access tokens their holder can narrow, and how lnd uses them.",
+     "score": 11.472
+    },
+    {
+     "doc_id": "paywall-proxy-pattern",
+     "title": "The paywall proxy pattern",
+     "preview": "Putting payment in front of a web service without changing the service.",
+     "score": 5.313
+    },
+    {
+     "doc_id": "invoices",
+     "title": "Lightning invoices",
+     "preview": "What a Lightning invoice contains and how to tell which network it is for.",
+     "score": 4.938
+    },
+    {
+     "doc_id": "lnd-node-interfaces",
+     "title": "Talking to an lnd node",
+     "preview": "The three ways programs connect to an lnd node and what every call needs.",
+     "score": 3.538
+    }
+   ]
+  },
+  {
+   "seq": 8,
+   "ts": 1796654442.796,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "search",
+   "query": "Lightning preimage proof of payment payment hash",
+   "results": [
+    {
+     "doc_id": "preimage-proof-of-payment",
+     "title": "The preimage as proof of payment",
+     "preview": "How a payer ends up with a receipt anyone can verify.",
+     "score": 17.296
+    },
+    {
+     "doc_id": "multi-hop-payments",
+     "title": "Multi-hop payments and HTLCs",
+     "preview": "How a payment crosses several channels without trusting the nodes in between.",
+     "score": 8.375
+    },
+    {
+     "doc_id": "invoices",
+     "title": "Lightning invoices",
+     "preview": "What a Lightning invoice contains and how to tell which network it is for.",
+     "score": 6.369
+    },
+    {
+     "doc_id": "http-402-and-l402",
+     "title": "HTTP 402 and the L402 protocol",
+     "preview": "The four-step flow that turns HTTP 402 into a way to pay for an API.",
+     "score": 6.087
+    },
+    {
+     "doc_id": "why-micropayments",
+     "title": "Why tiny payments need different rails",
+     "preview": "Why card networks struggle with one-cent sales and what that opens up.",
+     "score": 4.516
+    }
+   ]
+  },
+  {
+   "seq": 9,
+   "ts": 1796654442.796,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "candidates",
+   "candidates": [
+    {
+     "doc_id": "http-402-and-l402",
+     "title": "HTTP 402 and the L402 protocol",
+     "preview": "The four-step flow that turns HTTP 402 into a way to pay for an API.",
+     "query": "L402 HTTP 402 challenge WWW-Authenticate macaroon invoice"
+    },
+    {
+     "doc_id": "preimage-proof-of-payment",
+     "title": "The preimage as proof of payment",
+     "preview": "How a payer ends up with a receipt anyone can verify.",
+     "query": "Lightning preimage proof of payment payment hash"
+    },
+    {
+     "doc_id": "macaroons",
+     "title": "Macaroons",
+     "preview": "Access tokens their holder can narrow, and how lnd uses them.",
+     "query": "L402 HTTP 402 challenge WWW-Authenticate macaroon invoice"
+    },
+    {
+     "doc_id": "multi-hop-payments",
+     "title": "Multi-hop payments and HTLCs",
+     "preview": "How a payment crosses several channels without trusting the nodes in between.",
+     "query": "Lightning preimage proof of payment payment hash"
+    },
+    {
+     "doc_id": "paywall-proxy-pattern",
+     "title": "The paywall proxy pattern",
+     "preview": "Putting payment in front of a web service without changing the service.",
+     "query": "L402 HTTP 402 challenge WWW-Authenticate macaroon invoice"
+    },
+    {
+     "doc_id": "invoices",
+     "title": "Lightning invoices",
+     "preview": "What a Lightning invoice contains and how to tell which network it is for.",
+     "query": "Lightning preimage proof of payment payment hash"
+    }
+   ]
+  },
+  {
+   "seq": 10,
+   "ts": 1796654442.796,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "step",
+   "node": "search",
+   "phase": "end"
+  },
+  {
+   "seq": 11,
+   "ts": 1796654442.798,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "step",
+   "node": "decide",
+   "phase": "start"
+  },
+  {
+   "seq": 12,
+   "ts": 1796654444.751,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "decision",
+   "doc_id": "http-402-and-l402",
+   "title": "HTTP 402 and the L402 protocol",
+   "action": "buy",
+   "reason": "Directly covers the HTTP 402 challenge and L402 flow that the question asks about, and nothing has been bought yet.",
+   "price_sats": 25,
+   "budget_left_sats": 30
+  },
+  {
+   "seq": 13,
+   "ts": 1796654444.751,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "step",
+   "node": "decide",
+   "phase": "end"
+  },
+  {
+   "seq": 14,
+   "ts": 1796654444.753,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "step",
+   "node": "buy",
+   "phase": "start"
+  },
+  {
+   "seq": 15,
+   "ts": 1796654444.877,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "payment",
+   "doc_id": "http-402-and-l402",
+   "url": "http://aperture:8081/v1/docs/http-402-and-l402",
+   "amount_sats": 25,
+   "fee_sats": 0,
+   "payment_hash": "f18968a0f0484b78b075e9db1752aeca8f14b455f3b6be5a7030d9b78b5a30a1",
+   "paid": true,
+   "cached": false,
+   "status": 200
+  },
+  {
+   "seq": 16,
+   "ts": 1796654444.877,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "budget",
+   "spent_sats": 25,
+   "remaining_sats": 5,
+   "total_max_sats": 30,
+   "per_request_max_sats": 50
+  },
+  {
+   "seq": 17,
+   "ts": 1796654444.877,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "step",
+   "node": "buy",
+   "phase": "end"
+  },
+  {
+   "seq": 18,
+   "ts": 1796654444.878,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "step",
+   "node": "decide",
+   "phase": "start"
+  },
+  {
+   "seq": 19,
+   "ts": 1796654446.924,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "decision",
+   "doc_id": "preimage-proof-of-payment",
+   "title": "The preimage as proof of payment",
+   "action": "buy",
+   "reason": "The note covers how the preimage serves as verifiable proof of payment, the second half of the question, which the already bought HTTP 402 note likely does not explain in depth.",
+   "price_sats": 25,
+   "budget_left_sats": 5
+  },
+  {
+   "seq": 20,
+   "ts": 1796654446.924,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "step",
+   "node": "decide",
+   "phase": "end"
+  },
+  {
+   "seq": 21,
+   "ts": 1796654446.925,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "step",
+   "node": "buy",
+   "phase": "start"
+  },
+  {
+   "seq": 22,
+   "ts": 1796654446.937,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "refusal",
+   "doc_id": "preimage-proof-of-payment",
+   "url": "http://aperture:8081/v1/docs/preimage-proof-of-payment",
+   "reason": "BudgetExceeded: budget exceeded: invoice and reserved spending exceed budget"
+  },
+  {
+   "seq": 23,
+   "ts": 1796654446.937,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "budget",
+   "spent_sats": 25,
+   "remaining_sats": 5,
+   "total_max_sats": 30,
+   "per_request_max_sats": 50
+  },
+  {
+   "seq": 24,
+   "ts": 1796654446.937,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "step",
+   "node": "buy",
+   "phase": "end"
+  },
+  {
+   "seq": 25,
+   "ts": 1796654446.939,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "step",
+   "node": "report",
+   "phase": "start"
+  },
+  {
+   "seq": 26,
+   "ts": 1796654450.344,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "report",
+   "text": "An L402 paywall uses the HTTP 402 \"Payment Required\" status code, which existed for decades without a standard use until L402 (earlier known as LSAT) gave it one [http-402-and-l402].\n\nThe challenge works like this: a client requests a paid resource, and the server replies with 402 along with a macaroon and a Lightning invoice [http-402-and-l402]. The client pays the invoice and receives the preimage. It then repeats the request with an Authorization header containing the macaroon and the preimage [http-402-and-l402].\n\nOn the proof, the notes say only that the macaroon is tied to the invoice's payment hash, so the server can check the macaroon and preimage pair on its own [http-402-and-l402]. There is no signup, API key, or account [http-402-and-l402].\n\nWhat the notes do not cover: they never explain the cryptographic relationship between the preimage and the payment hash (for example, that the hash is derived from the preimage), nor exactly how the server verifies the pair or why the preimage can only be obtained by paying. So the \"how it proves payment\" part is only partially answered.\n\nBought 1 note(s), 25 sats spent of a 30-sat budget:\n- [http-402-and-l402] HTTP 402 and the L402 protocol: 25 sats + 0 fee, payment f18968a0f0484b78b075e9db1752aeca8f14b455f3b6be5a7030d9b78b5a30a1\n- wallet refused: [preimage-proof-of-payment] BudgetExceeded: budget exceeded: invoice and reserved spending exceed budget",
+   "answer": "An L402 paywall uses the HTTP 402 \"Payment Required\" status code, which existed for decades without a standard use until L402 (earlier known as LSAT) gave it one [http-402-and-l402].\n\nThe challenge works like this: a client requests a paid resource, and the server replies with 402 along with a macaroon and a Lightning invoice [http-402-and-l402]. The client pays the invoice and receives the preimage. It then repeats the request with an Authorization header containing the macaroon and the preimage [http-402-and-l402].\n\nOn the proof, the notes say only that the macaroon is tied to the invoice's payment hash, so the server can check the macaroon and preimage pair on its own [http-402-and-l402]. There is no signup, API key, or account [http-402-and-l402].\n\nWhat the notes do not cover: they never explain the cryptographic relationship between the preimage and the payment hash (for example, that the hash is derived from the preimage), nor exactly how the server verifies the pair or why the preimage can only be obtained by paying. So the \"how it proves payment\" part is only partially answered.",
+   "bought": [
+    {
+     "doc_id": "http-402-and-l402",
+     "title": "HTTP 402 and the L402 protocol",
+     "amount_sats": 25,
+     "fee_sats": 0,
+     "payment_hash": "f18968a0f0484b78b075e9db1752aeca8f14b455f3b6be5a7030d9b78b5a30a1"
+    }
+   ],
+   "spent_sats": 25,
+   "refused": true
+  },
+  {
+   "seq": 27,
+   "ts": 1796654450.344,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "step",
+   "node": "report",
+   "phase": "end"
+  },
+  {
+   "seq": 28,
+   "ts": 1796654450.345,
+   "task_id": "4b4ecb6eb7dc",
+   "type": "task_finished",
+   "status": "done",
+   "spent_sats": 25
+  }
+ ]
+}

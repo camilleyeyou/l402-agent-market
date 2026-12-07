@@ -75,7 +75,7 @@ button, input { font: inherit; }
 .panel h2 {
   margin: 0 0 10px; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); font-weight: 700;
 }
-.side { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+.side { display: flex; flex-direction: column; gap: 16px; min-height: 0; min-width: 0; }
 .scroll { overflow-y: auto; min-height: 0; flex: 1; }
 .placeholder { color: var(--ink-3); margin: 6px 0; }
 
@@ -172,14 +172,18 @@ button, input { font: inherit; }
 
 /* -- ledger ----------------------------------------------------------------- */
 
-.ledger table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.ledger table { width: 100%; border-collapse: collapse; font-size: 15px; table-layout: fixed; }
+/* Fixed columns so the ledger fits its panel; the note title takes the rest and ellipsizes. */
+.ledger th:nth-child(2) { width: 52px; }
+.ledger th:nth-child(3) { width: 140px; }
+.ledger th:nth-child(4) { width: 118px; }
 .ledger th {
   text-align: left; font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.05em;
   padding: 4px 8px 6px 0; border-bottom: 1px solid var(--line);
 }
 .ledger td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .ledger tr { animation: in 0.25s ease-out; }
-.lnote { font-weight: 600; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lnote { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; padding-right: 14px !important; }
 .fee { color: var(--ink-3); font-weight: 500; font-size: 13px; }
 .pill { font-size: 12.5px; font-weight: 750; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
@@ -200,3 +204,23 @@ button, input { font: inherit; }
 @keyframes in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* -- replay mode (VITE_REPLAY=1) ------------------------------------------- */
+
+.replay-banner {
+  position: sticky; top: 0; z-index: 10;
+  padding: 10px 24px; background: var(--warn-bg); color: var(--warn);
+  border-bottom: 1px solid #f0d9a8; font-weight: 600; font-size: 15px; text-align: center;
+}
+.replay-banner a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.replay-controls { flex: 1; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.runs { display: flex; gap: 8px; flex-wrap: wrap; }
+.run, .again {
+  padding: 10px 14px; border: 1.5px solid var(--line); border-radius: 10px;
+  background: var(--panel); color: var(--ink-2); font-size: 15px; cursor: pointer;
+}
+.run[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); background: var(--bg); }
+.again { background: var(--ink); color: #fff; border-color: var(--ink); font-weight: 650; }
+.again:disabled { opacity: 0.5; cursor: default; }
+.replay-meta { flex-basis: 100%; display: flex; flex-direction: column; gap: 2px; color: var(--ink-3); font-size: 13px; }
+.replay-meta .rq { color: var(--ink); font-size: 16px; font-weight: 600; }
