@@ -60,7 +60,7 @@ jobs:
         run: WEB_URL=http://127.0.0.1:8080 scripts/check-phase4.sh
       - name: check-mcp (MCP server over stdio, real payments)
         run: scripts/check-mcp.sh
-      - name: Recorded replays carry no secrets (fields, patterns, this stack's macaroons and certs)
+      - name: Recorded replays carry no secrets (field allowlist and secret patterns)
         run: python3 scripts/check_replay_secrets.py
       - name: Build the page in replay mode (what vercel.json builds)
         run: |

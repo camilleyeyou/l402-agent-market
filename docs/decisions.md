@@ -848,5 +848,21 @@ web`, `cd web && VITE_REPLAY=1 npm run build`, output `web/dist`. It adds a
 CSP (`'self'` only; inline style attributes allowed for the budget meter's
 width) and nosniff/no-referrer. Hash routing (`#replay=budget-30`), so no
 rewrites. Checked by running those exact commands in the pinned Node image
-and loading the result in headless Chrome under that CSP: both runs play to
-"Finished", with no CSP errors.
+and loading the result in headless Chrome under that CSP: the page fetched
+its logs and both runs played to "Finished" with the expected ledger.
+(Chrome's stderr showed no CSP message, but that is weak evidence; the
+render is the real check.) In CI only the field and pattern checks
+mean something, because CI's stack is fresh: the literal comparison
+counted once, locally, against the stack that recorded the runs.
+
+**Timing and play again.** `playEvents` (the timer loop of `useReplay`) is
+tested with vitest fake timers: every event is delivered at its recorded
+offset and none early; and a run cancelled halfway and played again leaves
+no timers behind, delivers seq 1..n exactly once and ends on the same page.
+
+**Ledger width (live page too).** The 30-sat run's "Refused, not paid" pill
+made the ledger wider than its column, which pushed the whole page into
+horizontal scroll at 1500 px. This was in the live page as well, which was
+checked by loading the same task from the agent. The ledger now uses fixed
+columns, the note title ellipsizes, and the side column may shrink
+(`min-width: 0`).

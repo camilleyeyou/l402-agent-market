@@ -6,11 +6,11 @@
 // replay one takes it in replaySchedule order. The markup must match.
 import { readFileSync, readdirSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Board, Ledger } from "./board.tsx";
 import { QUICK_START_URL, ReplayBanner } from "./Replay.tsx";
 import { emptyView, reduceAll, type AgentEvent, type View } from "./reduce.ts";
-import { RUNS, parseReplay, replaySchedule, type ReplayLog } from "./replay.ts";
+import { RUNS, parseReplay, playEvents, replaySchedule, type ReplayLog } from "./replay.ts";
 import { acceptStreamData, viewReducer } from "./stream.ts";
 
 const DIR = new URL("../public/replays/", import.meta.url);
@@ -39,6 +39,10 @@ function viaReplay(log: ReplayLog): View {
 }
 
 describe("recorded replays", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("ships exactly the runs the page offers", () => {
     const files = readdirSync(DIR).filter((f) => f.endsWith(".json")).sort();
     expect(files).toEqual(RUNS.map((r) => `${r.id}.json`).sort());
@@ -64,6 +68,46 @@ describe("recorded replays", () => {
           expect(atMs).toBe(Math.round((event.ts - t0) * 1000));
           if (i > 0) expect(atMs).toBeGreaterThanOrEqual(sched[i - 1].atMs);
         });
+      });
+
+      it("plays each event at its recorded offset (fake clock)", () => {
+        vi.useFakeTimers();
+        const start = Date.now();
+        const got: { seq: number; at: number }[] = [];
+        playEvents(log.events, (e) => got.push({ seq: e.seq, at: Date.now() - start }));
+        const sched = replaySchedule(log.events);
+        const end = sched.at(-1)!.atMs;
+        vi.advanceTimersByTime(end - 1);
+        expect(got.length).toBe(sched.filter((s) => s.atMs < end).length); // nothing early
+        vi.advanceTimersByTime(1);
+        expect(got).toEqual(sched.map((s) => ({ seq: s.event.seq, at: s.atMs })));
+        expect(end).toBeGreaterThan(5000); // a real run's pace, not instant
+      });
+
+      it("play again: cancel mid-run, restart, same final page and no duplicates", () => {
+        vi.useFakeTimers();
+        let view = emptyView();
+        let seqs: number[] = [];
+        const play = () => {
+          view = viewReducer(view, { type: "reset", taskId: log.events[0].task_id }); // as useReplay does
+          seqs = [];
+          return playEvents(log.events, (event) => {
+            seqs.push(event.seq);
+            view = viewReducer(view, { type: "event", event });
+          });
+        };
+        const cancel = play();
+        vi.advanceTimersByTime(replaySchedule(log.events).at(-1)!.atMs / 2);
+        expect(seqs.length).toBeGreaterThan(0);
+        expect(seqs.length).toBeLessThan(log.events.length);
+        cancel();
+        expect(vi.getTimerCount()).toBe(0);
+        play();
+        vi.advanceTimersByTime(60_000);
+        expect(seqs).toEqual(log.events.map((e) => e.seq));
+        expect(renderToStaticMarkup(<Board view={view} live={false} />)).toBe(
+          renderToStaticMarkup(<Board view={viaReplay(log)} live={false} />),
+        );
       });
 
       it("renders the same ledger and page as the live stream", () => {

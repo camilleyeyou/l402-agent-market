@@ -44,6 +44,13 @@ export function replaySchedule(events: AgentEvent[]): { atMs: number; event: Age
   return sorted.map((event) => ({ atMs: Math.max(0, Math.round((event.ts - t0) * 1000)), event }));
 }
 
+/** Deliver each event at its recorded offset from now. Returns a cancel
+ * function; nothing is delivered after it is called. */
+export function playEvents(events: AgentEvent[], onEvent: (event: AgentEvent) => void): () => void {
+  const timers = replaySchedule(events).map(({ atMs, event }) => setTimeout(() => onEvent(event), atMs));
+  return () => timers.forEach(clearTimeout);
+}
+
 /** Play `log` from the start; a new `playKey` plays it again. */
 export function useReplay(log: ReplayLog | null, playKey: number): { view: View; conn: Conn } {
   const [view, dispatch] = useReducer(viewReducer, null, emptyView);
@@ -57,13 +64,10 @@ export function useReplay(log: ReplayLog | null, playKey: number): { view: View;
     }
     dispatch({ type: "reset", taskId: log.events[0].task_id });
     setConn({ state: "replaying" });
-    const timers = replaySchedule(log.events).map(({ atMs, event }) =>
-      setTimeout(() => {
-        dispatch({ type: "event", event });
-        if (event.type === "task_finished") setConn({ state: "finished" });
-      }, atMs),
-    );
-    return () => timers.forEach(clearTimeout);
+    return playEvents(log.events, (event) => {
+      dispatch({ type: "event", event });
+      if (event.type === "task_finished") setConn({ state: "finished" });
+    });
   }, [log, playKey]);
 
   return { view, conn };

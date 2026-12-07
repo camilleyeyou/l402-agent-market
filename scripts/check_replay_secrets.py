@@ -13,10 +13,14 @@ Three checks per file; any hit fails the run:
      key shape (sk-…), and no 64-hex string other than this run's payment
      hashes (a preimage is 64 hex too).
   3. Literal secrets (when the stack is up): the actual bytes of every
-     macaroon, TLS cert and key on lnd-seller, lnd-buyer, agent-creds and
-     Aperture, as hex and base64, and every *KEY/*SECRET/*TOKEN value in
-     .env, must not appear anywhere in the file. Skipped, and said so,
-     where Docker or the stack is not available (CI's unit jobs).
+     macaroon, TLS cert and key on lnd-seller, lnd-buyer and agent-creds,
+     as hex and base64 (whole and in 32-char windows), and every
+     *KEY/*SECRET/*TOKEN value in .env, must not appear anywhere in the file.
+     Aperture holds only lnd-seller's invoice.macaroon and tls.cert, which
+     are covered there; its image has no shell, so it is not read directly.
+     This only means something against the stack that recorded the runs:
+     in CI the stack is fresh, so there checks 1 and 2 are what count.
+     Skipped, and said so, where the stack is not reachable.
 """
 
 from __future__ import annotations

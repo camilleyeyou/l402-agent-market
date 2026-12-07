@@ -75,7 +75,7 @@ button, input { font: inherit; }
 .panel h2 {
   margin: 0 0 10px; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); font-weight: 700;
 }
-.side { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+.side { display: flex; flex-direction: column; gap: 16px; min-height: 0; min-width: 0; }
 .scroll { overflow-y: auto; min-height: 0; flex: 1; }
 .placeholder { color: var(--ink-3); margin: 6px 0; }
 
@@ -172,14 +172,18 @@ button, input { font: inherit; }
 
 /* -- ledger ----------------------------------------------------------------- */
 
-.ledger table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.ledger table { width: 100%; border-collapse: collapse; font-size: 15px; table-layout: fixed; }
+/* Fixed columns so the ledger fits its panel; the note title takes the rest and ellipsizes. */
+.ledger th:nth-child(2) { width: 52px; }
+.ledger th:nth-child(3) { width: 140px; }
+.ledger th:nth-child(4) { width: 118px; }
 .ledger th {
   text-align: left; font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.05em;
   padding: 4px 8px 6px 0; border-bottom: 1px solid var(--line);
 }
 .ledger td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .ledger tr { animation: in 0.25s ease-out; }
-.lnote { font-weight: 600; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lnote { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; padding-right: 14px !important; }
 .fee { color: var(--ink-3); font-weight: 500; font-size: 13px; }
 .pill { font-size: 12.5px; font-weight: 750; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
