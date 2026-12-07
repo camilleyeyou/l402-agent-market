@@ -13,13 +13,28 @@ export type Conn =
   | { state: "connecting" }
   | { state: "live" }
   | { state: "reconnecting"; attempt: number; inSeconds: number }
+  | { state: "replaying" }
   | { state: "finished" }
   | { state: "lost"; why: string };
 
-type Action = { type: "reset"; taskId: string | null } | { type: "event"; event: AgentEvent };
+export type StreamAction = { type: "reset"; taskId: string | null } | { type: "event"; event: AgentEvent };
 
-function viewReducer(view: View, a: Action): View {
+/** The one path from events to the View, for the live stream and for replay. */
+export function viewReducer(view: View, a: StreamAction): View {
   return a.type === "reset" ? emptyView(a.taskId) : reduce(view, a.event);
+}
+
+/** One SSE message's data, as the live page takes it: the parsed event, or
+ * null for unparsable data or a seq already applied (a replay after a
+ * reconnect). */
+export function acceptStreamData(data: string, lastSeq: number): AgentEvent | null {
+  let event: AgentEvent;
+  try {
+    event = JSON.parse(data) as AgentEvent;
+  } catch {
+    return null;
+  }
+  return typeof event.seq === "number" && event.seq > lastSeq ? event : null;
 }
 
 /** Follow one task's event stream. Replays from the start, then live;
@@ -56,13 +71,8 @@ export function useTaskStream(taskId: string | null): { view: View; conn: Conn }
       };
       for (const type of EVENT_TYPES) {
         es.addEventListener(type, (msg) => {
-          let event: AgentEvent;
-          try {
-            event = JSON.parse((msg as MessageEvent<string>).data) as AgentEvent;
-          } catch {
-            return;
-          }
-          if (event.seq <= lastSeq.current) return;
+          const event = acceptStreamData((msg as MessageEvent<string>).data, lastSeq.current);
+          if (!event) return;
           lastSeq.current = event.seq;
           dispatch({ type: "event", event });
           if (event.type === "task_finished") {

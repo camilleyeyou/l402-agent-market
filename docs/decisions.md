@@ -814,3 +814,39 @@ CI run [47433619826](https://github.com/camilleyeyou/l402-agent-market/actions/r
 (commit c36c886) was green, check-mcp included. Before merge the server was
 tried by hand in a live Claude Code session, and the image tag was renamed
 from `:stretch2` to a neutral `:local`.
+
+## Hosted replay (2026-12-07)
+
+**Recorded, not simulated.** `scripts/record_replay.py` starts a real task in
+llm mode and saves its SSE `data:` payloads, the same JSON the page receives.
+It then looks up each paid hash on lnd-seller and stores the result
+(SETTLED, 25 sats) next to the log. Two runs: 200 sats (2 notes bought, 19 s)
+and 30 sats (1 bought, then refused, 9 s).
+
+**One rendering path.** The panels moved from `App.tsx` to `board.tsx` as
+they were. Live (`useTaskStream`) and replay (`useReplay`) are two event
+sources into the same `viewReducer`. `replay.test.tsx` passes a recorded log
+through the live stream's message handling, including a reconnect that
+re-sends events. It also passes the log through the replay schedule. Then it
+renders `Ledger` and `Board` with `react-dom/server` and requires identical
+markup, so the test needs no DOM library or new dependency.
+`VITE_REPLAY` is read once in `main.tsx`; the replay build drops the live
+page entirely (0 `/api` references in the bundle).
+
+**Secrets check.** `scripts/check_replay_secrets.py` allowlists every field
+against the event schema. It also rejects macaroon, PEM, Authorization/L402,
+invoice and API-key patterns, and any 64-hex string that is not one of the
+run's payment hashes (a preimage would be). With the stack up, it also
+compares against the real bytes of every macaroon, cert and key on both
+nodes and agent-creds, and the `.env` key. A first version echoed the
+matched text in its failure output (a prefix of the API key), so it now
+reports only the kind and offset. Four tampered copies (macaroon slice, API
+key, `preimage` field, L402 header) all fail.
+
+**Vercel.** `vercel.json` at the repo root, framework none: `npm ci --prefix
+web`, `cd web && VITE_REPLAY=1 npm run build`, output `web/dist`. It adds a
+CSP (`'self'` only; inline style attributes allowed for the budget meter's
+width) and nosniff/no-referrer. Hash routing (`#replay=budget-30`), so no
+rewrites. Checked by running those exact commands in the pinned Node image
+and loading the result in headless Chrome under that CSP: both runs play to
+"Finished", with no CSP errors.

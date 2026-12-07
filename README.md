@@ -12,7 +12,7 @@ the budget going down.
 
 **Regtest only. No real funds, ever.**
 
-Video: _(link to come)_
+Video: _(link to come)_ · Recorded replay: _(link to come)_
 
 ## Architecture
 
@@ -133,6 +133,20 @@ The only step that needs Node (>= 22.18):
 cd web && npm ci && npm run dev   # http://127.0.0.1:5173, hot reload, same /api proxy to :8090
 ```
 
+### Recorded replay (hosted, no backend)
+
+The hosted page replays two real runs recorded on regtest in llm mode, one
+at 200 sats and one at 30 sats (the wallet refuses), with their original
+timing. It renders them through the live page's own reducer and panels.
+`VITE_REPLAY=1` builds it, and `vercel.json` sets that build up as a static
+site. To record new runs, with the stack up in llm mode:
+
+```sh
+python3 scripts/record_replay.py --budget 200 --out web/public/replays/budget-200.json
+python3 scripts/record_replay.py --budget 30  --out web/public/replays/budget-30.json
+python3 scripts/check_replay_secrets.py   # must pass before committing them
+```
+
 ## How one paid request works
 
 1. The agent calls `GET /v1/search?q=...` (free). Each result has a
@@ -224,6 +238,7 @@ AGENT_MODE=scripted scripts/check-phase3.sh      # the agent buys, is refused at
 AGENT_MODE=llm scripts/check-phase3.sh           # the same with Claude (needs the key)
 WEB_URL=http://127.0.0.1:8080 scripts/check-phase4.sh   # live events via the page; ledger vs lnd-seller
 scripts/check-mcp.sh                             # the MCP server over stdio: search, buy, refusal at 30 sats, settled
+python3 scripts/check_replay_secrets.py          # recorded replays: no secret, macaroon, cert or API key
 ```
 
 `scripts/check-phase4.sh` without `WEB_URL` builds the page on the host and
@@ -263,9 +278,11 @@ infra/         lnd configs, Aperture config, lnget, init-network.sh
 pricer/        GetPrice-only price server for Aperture (Go, built inside Aperture v0.6.3)
 seller-api/    the Knowledge API and its notes (seller-api/data/)
 buyer-agent/   the agent: graph, brains (Claude, scripted), payment client, HTTP API
-web/           the page (Vite + React + TS), its Dockerfile and nginx.conf
+web/           the page (Vite + React + TS), its Dockerfile and nginx.conf;
+               web/public/replays/ holds the recorded runs for replay mode
 mcp-server/    MCP server (TypeScript, stdio): search_notes, buy_note via the L402 SDK
-scripts/       check-phase1..4.sh, check-mcp.sh, demo.sh
+scripts/       check-phase1..4.sh, check-mcp.sh, demo.sh, record_replay.py,
+               check_replay_secrets.py
 docs/          architecture, decisions (with sources), a real 402 capture
 prompts/       the build prompt for each phase
 ```

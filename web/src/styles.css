@@ -200,3 +200,23 @@ button, input { font: inherit; }
 @keyframes in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* -- replay mode (VITE_REPLAY=1) ------------------------------------------- */
+
+.replay-banner {
+  position: sticky; top: 0; z-index: 10;
+  padding: 10px 24px; background: var(--warn-bg); color: var(--warn);
+  border-bottom: 1px solid #f0d9a8; font-weight: 600; font-size: 15px; text-align: center;
+}
+.replay-banner a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.replay-controls { flex: 1; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.runs { display: flex; gap: 8px; flex-wrap: wrap; }
+.run, .again {
+  padding: 10px 14px; border: 1.5px solid var(--line); border-radius: 10px;
+  background: var(--panel); color: var(--ink-2); font-size: 15px; cursor: pointer;
+}
+.run[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); background: var(--bg); }
+.again { background: var(--ink); color: #fff; border-color: var(--ink); font-weight: 650; }
+.again:disabled { opacity: 0.5; cursor: default; }
+.replay-meta { flex-basis: 100%; display: flex; flex-direction: column; gap: 2px; color: var(--ink-3); font-size: 13px; }
+.replay-meta .rq { color: var(--ink); font-size: 16px; font-weight: 600; }
